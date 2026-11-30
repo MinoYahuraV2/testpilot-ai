@@ -67,6 +67,11 @@ export const envSchema = z.object({
 
   // --- Rate limits (ADR-0021)
   RATE_LIMIT_ENABLED: bool.default(true),
+  /** Redis key prefix for rate-limit counters (tests use a unique prefix per run). */
+  RATE_LIMIT_KEY_PREFIX: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .default('rl'),
   RATE_LIMIT_DEFAULT_PER_MINUTE: positiveInt.default(300),
   RATE_LIMIT_SESSION_CREATE_PER_IP_PER_HOUR: positiveInt.default(20),
   RATE_LIMIT_SESSION_CREATE_GLOBAL_PER_MINUTE: positiveInt.default(120),

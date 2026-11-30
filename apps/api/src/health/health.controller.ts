@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import { RawResponse } from '../common/envelope.interceptor.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SkipDefaultRateLimit } from '../rate-limit/rate-limit.guard.js';
+import { Public } from '../session/session.guards.js';
 import { RedisService } from '../redis/redis.module.js';
 import { APP_VERSION } from '../version.js';
 
@@ -12,6 +13,7 @@ import { APP_VERSION } from '../version.js';
 @Controller('health')
 @RawResponse()
 @SkipDefaultRateLimit()
+@Public()
 export class HealthController {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,

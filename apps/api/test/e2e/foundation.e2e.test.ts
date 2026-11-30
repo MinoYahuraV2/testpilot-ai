@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppError } from '../../src/common/app-error.js';
 import { UuidPipe } from '../../src/common/validation.js';
 import { RateLimit } from '../../src/rate-limit/rate-limit.guard.js';
+import { Public } from '../../src/session/session.guards.js';
 import { createTestApp } from '../support/app.js';
 
 /** Envelope, error filter, validation and logging, via a probe controller on the real app. */
@@ -16,6 +17,7 @@ const bodySchema = z.object({ name: z.string().min(1).max(5), count: z.number().
 const RUN = Math.random().toString(36).slice(2);
 
 @Controller('probe')
+@Public()
 class ProbeController {
   @Get('limited')
   @RateLimit({

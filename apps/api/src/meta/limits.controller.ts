@@ -4,10 +4,12 @@ import { ApiTags } from '@nestjs/swagger';
 import { type LimitsResponse, limitsResponseSchema } from '@testpilot/api-contract';
 import { ApiData } from '../common/swagger.js';
 import type { Env } from '../config/env.js';
+import { Public } from '../session/session.guards.js';
 
 /** Public, read-only limits so the UI can validate before sending (counters, file checks). */
 @ApiTags('meta')
 @Controller('limits')
+@Public()
 export class LimitsController {
   constructor(@Inject(ConfigService) private readonly config: ConfigService<Env, true>) {}
 

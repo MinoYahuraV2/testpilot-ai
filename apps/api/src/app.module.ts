@@ -8,16 +8,28 @@ import { HealthController } from './health/health.controller.js';
 import { AppLoggerModule } from './logging/logging.module.js';
 import { LimitsController } from './meta/limits.controller.js';
 import { PrismaModule } from './prisma/prisma.module.js';
-import { RateLimitGuard } from './rate-limit/rate-limit.guard.js';
+import { RateLimitGuard, RateLimitModule } from './rate-limit/rate-limit.guard.js';
 import { RedisModule } from './redis/redis.module.js';
+import { OriginGuard, SessionGuard } from './session/session.guards.js';
+import { SessionModule } from './session/session.module.js';
 
 @Module({
-  imports: [AppConfigModule, AppLoggerModule.forRoot(), PrismaModule, RedisModule],
+  imports: [
+    AppConfigModule,
+    AppLoggerModule.forRoot(),
+    PrismaModule,
+    RedisModule,
+    RateLimitModule,
+    SessionModule,
+  ],
   controllers: [HealthController, LimitsController],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
     { provide: APP_PIPE, useFactory: createValidationPipe },
+    // Guards run in this order: origin (CSRF) -> session -> rate limit.
+    { provide: APP_GUARD, useClass: OriginGuard },
+    { provide: APP_GUARD, useClass: SessionGuard },
     { provide: APP_GUARD, useClass: RateLimitGuard },
   ],
 })
