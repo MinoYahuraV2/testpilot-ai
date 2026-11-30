@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: Node (lint, typecheck, build, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: testpilot
+          POSTGRES_PASSWORD: testpilot_ci_password
+          POSTGRES_DB: testpilot
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U testpilot -d testpilot"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:8.4-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+
+    env:
+      # CI-only values for throwaway service containers; not secrets.
+      DATABASE_URL: postgresql://testpilot:testpilot_ci_password@localhost:5432/testpilot?schema=public
+      REDIS_URL: redis://localhost:6379
+      TOKEN_PEPPER: ci-only-pepper-not-a-secret-0123456789abcdef
+      NODE_ENV: test
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6 # version from package.json "packageManager"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Prisma validate
+        run: pnpm db:validate
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Apply migrations
+        run: pnpm db:deploy
+
+      - name: Check schema drift (migrations vs schema.prisma)
+        run: pnpm prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+      - name: API unit tests
+        run: pnpm --filter @testpilot/api test
+
+      - name: API e2e tests
+        run: pnpm --filter @testpilot/api test:e2e
+
+      - name: API schema integration tests
+        run: pnpm --filter @testpilot/api test:db
+
+  ai-engine:
+    name: AI engine (ruff, pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/ai-engine
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          working-directory: services/ai-engine
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Pytest
+        run: uv run pytest
