@@ -8,10 +8,10 @@ onlyBuiltDependencies:
   - prisma
   - '@swc/core'
   - esbuild
-  - sharp
-  - unrs-resolver
 
 # Deliberately not run: telemetry (scarf) and an optional native speed-up for msgpack.
 ignoredBuiltDependencies:
   - '@scarf/scarf'
   - msgpackr-extract
+  - sharp
+  - unrs-resolver
