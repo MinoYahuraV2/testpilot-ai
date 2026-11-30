@@ -17,11 +17,11 @@ that owns the project (ADR-0008). Errors use one JSON shape (to be fixed in Phas
 
 ### Session and access (Phase 2)
 
-| Method | Path                             | Description                                                                         |
-| ------ | -------------------------------- | ----------------------------------------------------------------------------------- |
-| POST   | `/api/session`                   | Create or refresh the anonymous session cookie                                      |
-| POST   | `/api/projects/:id/access-links` | Issue a recovery/share link (revokes the previous one); token returned once         |
-| POST   | `/api/access-links/exchange`     | Body `{ token }` from the URL fragment; attaches the project to the current session |
+| Method | Path                             | Description                                                                                        |
+| ------ | -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| POST   | `/api/session`                   | Create or refresh the anonymous session cookie (TTL `SESSION_TTL_DAYS`, default 90 days, ADR-0014) |
+| POST   | `/api/projects/:id/access-links` | Issue a recovery/share link (revokes the previous one); token returned once                        |
+| POST   | `/api/access-links/exchange`     | Body `{ token }` from the URL fragment; attaches the project to the current session                |
 
 ### Projects and requirements (Phase 2)
 
@@ -47,7 +47,7 @@ that owns the project (ADR-0008). Errors use one JSON shape (to be fixed in Phas
 | GET                  | `/api/projects/:id/test-cases` | Filters: status, type, priority, generation, requirement item; live rows only    |
 | GET / PATCH / DELETE | `/api/test-cases/:id`          | PATCH of content fields sets `is_edited`; DELETE is a soft delete (USER_DELETED) |
 | POST                 | `/api/test-cases/:id/approve`  | Sets APPROVED and `approved_at`                                                  |
-| POST                 | `/api/test-cases/:id/reject`   | Proposed addition, needed for ADR-0007 / ADR-0010                                |
+| POST                 | `/api/test-cases/:id/reject`   | Sets REJECTED and clears `approved_at` (ADR-0013)                                |
 
 ### Exports (Phase 5)
 
@@ -59,5 +59,4 @@ that owns the project (ADR-0008). Errors use one JSON shape (to be fixed in Phas
 
 ## Open items
 
-- Reject endpoint is not in the original route list; confirm with BA.
 - Pagination style (cursor vs offset) for list endpoints.

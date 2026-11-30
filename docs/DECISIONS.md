@@ -139,3 +139,19 @@ Status values: **Accepted** (in force), **Superseded**, **Proposed**.
     `prisma migrate diff` reports drift.
   - NestJS 12 is used; `@nestjs/bullmq` 12.0.2 and `@nestjs/swagger` 12.1.3 are compatible,
     so there was no fallback to NestJS 11. BullMQ stays on 5.x (6.x changed its backend model).
+
+## ADR-0013 Reject endpoint
+
+- Status: Accepted (product owner, 2026-11-30)
+- Decision: `POST /api/test-cases/:id/reject` is an official endpoint, implemented in Phase 5.
+  It sets `status = REJECTED` and clears `approved_at`. It does not set `is_edited`.
+- Consequences: rejected cases count as reviewed for ADR-0007, are kept on regeneration and
+  are sent to the LLM as negative context (ADR-0010).
+
+## ADR-0014 Anonymous session lifetime
+
+- Status: Accepted (product owner, 2026-11-30)
+- Decision: Anonymous sessions live 90 days (`SESSION_TTL_DAYS`, default 90, already in
+  `apps/api/src/config/env.ts` and `.env.example`). `anonymous_sessions.expires_at` and the
+  cookie max-age are set from it.
+- Consequences: after expiry the user needs a project access link (ADR-0008) to get back in.

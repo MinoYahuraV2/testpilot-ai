@@ -140,6 +140,23 @@ FAILED -> PENDING (retry, attempt_count + 1)
 | `test_cases.source_references`    | Array of requirement item codes / quotes, e.g. `[{ "code": "REQ-001" }]` (default `[]`) |
 | `export_history.filters`          | Export filters (status, types, ...)                                                     |
 
+## Anonymous sessions (ADR-0008, ADR-0014)
+
+`anonymous_sessions.expires_at` is set from `SESSION_TTL_DAYS` (default 90 days) when the
+session is issued, and the cookie gets the same max-age. A session past `expires_at` or
+with `revoked_at` set is rejected. Projects of an expired session stay in the database
+(`owner_session_id` is kept until the session row is deleted, then SET NULL) and are still
+reachable through their access link. The column is indexed for cleanup.
+
+## Test case review actions (ADR-0013)
+
+| Action                                       | `status` | `approved_at` | `is_edited` |
+| -------------------------------------------- | -------- | ------------- | ----------- |
+| Approve (`POST /api/test-cases/:id/approve`) | APPROVED | `now()`       | unchanged   |
+| Reject (`POST /api/test-cases/:id/reject`)   | REJECTED | `NULL`        | unchanged   |
+
+`test_cases_approved_at_consistent_chk` enforces the `approved_at` column in both cases.
+
 ## Retention
 
 Cleanup jobs (Phase 2/5) delete files and mark rows using `uploaded_files.retain_until`
