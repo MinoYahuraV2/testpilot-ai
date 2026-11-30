@@ -4,9 +4,6 @@
   "private": true,
   "description": "TestPilot AI - requirements to reviewed, exportable test cases",
   "packageManager": "pnpm@10.34.9",
-  "engines": {
-    "node": ">=26.13.0 <27"
-  },
   "devEngines": {
     "runtime": {
       "name": "node",
@@ -29,8 +26,7 @@
     "db:validate": "prisma validate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:reset": "prisma migrate reset --force",
-    "db:seed": "prisma db seed"
+    "db:reset": "prisma migrate reset --force"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,0 +1,319 @@
+// TestPilot AI - database schema (Phase 1)
+// Design notes and decisions: docs/DATABASE_DESIGN.md, docs/DECISIONS.md
+//
+// Conventions
+// - UUIDv7 primary keys (time-ordered, index friendly).
+// - Tables/columns are snake_case in Postgres (@@map / @map), camelCase in TS.
+// - Every project-owned table carries project_id so access checks filter on one column.
+// - Partial indexes that Prisma cannot express live in the migration SQL
+//   (see prisma/migrations/*_init/migration.sql, section "Partial indexes").
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../apps/api/src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql" // connection URL comes from prisma.config.ts (Prisma 7)
+}
+
+enum SourceType {
+  MANUAL
+  PDF
+  DOCX
+  TXT
+}
+
+enum GenerationStatus {
+  PENDING
+  PROCESSING
+  REVIEW_REQUIRED
+  COMPLETED
+  FAILED
+}
+
+enum TestType {
+  POSITIVE
+  NEGATIVE
+  BOUNDARY_VALUE
+  EQUIVALENCE_PARTITION
+  INPUT_VALIDATION
+  FUNCTIONAL
+  UI
+  DECISION_TABLE
+  STATE_TRANSITION
+}
+
+enum Priority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum TestCaseStatus {
+  DRAFT
+  APPROVED
+  REJECTED
+}
+
+enum TestCaseDeletionReason {
+  SUPERSEDED
+  USER_DELETED
+}
+
+enum OutputLanguage {
+  EN
+  TH
+}
+
+enum ExportFormat {
+  XLSX
+  CSV
+  JSON
+}
+
+enum JobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+/// Anonymous browser session. Owns projects. The raw token lives only in an
+/// httpOnly cookie; the DB stores HMAC-SHA256(token, TOKEN_PEPPER).
+model AnonymousSession {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.VarChar(128)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at")
+  expiresAt  DateTime? @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+
+  projects Project[]
+
+  @@index([expiresAt])
+  @@map("anonymous_sessions")
+}
+
+model Project {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  ownerSessionId String?        @map("owner_session_id") @db.Uuid
+  name           String         @db.VarChar(200)
+  description    String?
+  outputLanguage OutputLanguage @default(EN) @map("output_language")
+  /// Last issued TC-xxxx number. Incremented atomically; never decremented.
+  testCaseSeq    Int            @default(0) @map("test_case_seq")
+  /// Last issued REQ-xxx number. Incremented atomically; never decremented.
+  requirementSeq Int            @default(0) @map("requirement_seq")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  ownerSession     AnonymousSession?    @relation(fields: [ownerSessionId], references: [id], onDelete: SetNull)
+  accessTokens     ProjectAccessToken[]
+  uploadedFiles    UploadedFile[]
+  requirements     Requirement[]
+  requirementItems RequirementItem[]
+  generations      Generation[]
+  testCases        TestCase[]
+  exports          ExportHistory[]
+
+  @@index([ownerSessionId, createdAt])
+  @@map("projects")
+}
+
+/// Per-project recovery/share link. Shown once; DB stores the HMAC only.
+/// Re-issuing a link revokes the previous one (revoked_at).
+model ProjectAccessToken {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  projectId  String    @map("project_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.VarChar(128)
+  lastUsedAt DateTime? @map("last_used_at")
+  expiresAt  DateTime? @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("project_access_tokens")
+}
+
+model UploadedFile {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  projectId        String    @map("project_id") @db.Uuid
+  originalFilename String    @map("original_filename") @db.VarChar(255)
+  mimeType         String    @map("mime_type") @db.VarChar(127)
+  sizeBytes        Int       @map("size_bytes")
+  pageCount        Int?      @map("page_count")
+  sha256           String    @db.Char(64)
+  storageKey       String    @unique @map("storage_key")
+  retainUntil      DateTime? @map("retain_until")
+  deletedAt        DateTime? @map("deleted_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requirements Requirement[]
+
+  @@index([projectId])
+  @@index([retainUntil])
+  @@map("uploaded_files")
+}
+
+model Requirement {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  projectId      String     @map("project_id") @db.Uuid
+  uploadedFileId String?    @map("uploaded_file_id") @db.Uuid
+  title          String     @db.VarChar(300)
+  content        String
+  contentHash    String     @map("content_hash") @db.Char(64)
+  sourceType     SourceType @map("source_type")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+
+  project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploadedFile UploadedFile?     @relation(fields: [uploadedFileId], references: [id], onDelete: SetNull)
+  items        RequirementItem[]
+  generations  Generation[]
+
+  @@index([projectId, createdAt])
+  @@index([uploadedFileId])
+  @@map("requirements")
+}
+
+/// A single requirement statement with a stable project-wide code (REQ-001).
+/// Referenced from test_cases.source_references for traceability/coverage.
+model RequirementItem {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  projectId     String   @map("project_id") @db.Uuid
+  requirementId String   @map("requirement_id") @db.Uuid
+  code          String   @db.VarChar(20)
+  content       String
+  orderIndex    Int      @map("order_index")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requirement Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, code])
+  @@index([requirementId, orderIndex])
+  @@map("requirement_items")
+}
+
+model Generation {
+  id                  String           @id @default(uuid(7)) @db.Uuid
+  projectId           String           @map("project_id") @db.Uuid
+  requirementId       String?          @map("requirement_id") @db.Uuid
+  /// The earlier generation of the same requirement that this run regenerates.
+  regeneratedFromId   String?          @map("regenerated_from_id") @db.Uuid
+  status              GenerationStatus @default(PENDING)
+  /// Resolved at creation: request override ?? project default. Never changes later.
+  outputLanguage      OutputLanguage   @map("output_language")
+  provider            String           @db.VarChar(50)
+  modelName           String           @map("model_name") @db.VarChar(100)
+  promptVersion       String           @map("prompt_version") @db.VarChar(30)
+  rulesVersion        String           @map("rules_version") @db.VarChar(30)
+  requirementSnapshot String           @map("requirement_snapshot")
+  requirementHash     String           @map("requirement_hash") @db.Char(64)
+  analysisResult      Json?            @map("analysis_result")
+  validationWarnings  Json?            @map("validation_warnings")
+  errorCode           String?          @map("error_code") @db.VarChar(50)
+  errorMessage        String?          @map("error_message")
+  attemptCount        Int              @default(0) @map("attempt_count")
+  inputTokens         Int?             @map("input_tokens")
+  outputTokens        Int?             @map("output_tokens")
+  startedAt           DateTime?        @map("started_at")
+  finishedAt          DateTime?        @map("finished_at")
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+
+  project         Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requirement     Requirement? @relation(fields: [requirementId], references: [id], onDelete: SetNull)
+  regeneratedFrom Generation?  @relation("Regeneration", fields: [regeneratedFromId], references: [id], onDelete: SetNull)
+  regenerations   Generation[] @relation("Regeneration")
+  testCases       TestCase[]   @relation("ProducedBy")
+  supersededCases TestCase[]   @relation("SupersededBy")
+
+  @@index([projectId, createdAt])
+  @@index([requirementId, createdAt])
+  @@index([regeneratedFromId])
+  @@index([status])
+  // Migration SQL adds: UNIQUE (requirement_id) WHERE status IN ('PENDING','PROCESSING')
+  @@map("generations")
+}
+
+model TestCase {
+  id                       String                  @id @default(uuid(7)) @db.Uuid
+  projectId                String                  @map("project_id") @db.Uuid
+  generationId             String                  @map("generation_id") @db.Uuid
+  /// TC-0001 style, sequential per project, never reused (soft-deleted rows keep theirs).
+  testCaseCode             String                  @map("test_case_code") @db.VarChar(20)
+  title                    String                  @db.VarChar(300)
+  description              String?
+  testType                 TestType                @map("test_type")
+  priority                 Priority
+  preconditions            String?
+  expectedResult           String                  @map("expected_result")
+  status                   TestCaseStatus          @default(DRAFT)
+  assumptions              Json                    @default("[]")
+  sourceReferences         Json                    @default("[]") @map("source_references")
+  /// True once a human changes content fields or steps. Status changes do not set it.
+  isEdited                 Boolean                 @default(false) @map("is_edited")
+  approvedAt               DateTime?               @map("approved_at")
+  deletedAt                DateTime?               @map("deleted_at")
+  deletionReason           TestCaseDeletionReason? @map("deletion_reason")
+  supersededByGenerationId String?                 @map("superseded_by_generation_id") @db.Uuid
+  createdAt                DateTime                @default(now()) @map("created_at")
+  updatedAt                DateTime                @updatedAt @map("updated_at")
+
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  generation   Generation  @relation("ProducedBy", fields: [generationId], references: [id], onDelete: Restrict)
+  supersededBy Generation? @relation("SupersededBy", fields: [supersededByGenerationId], references: [id], onDelete: SetNull)
+  steps        TestStep[]
+
+  @@unique([projectId, testCaseCode])
+  @@index([projectId, deletedAt, status])
+  @@index([generationId])
+  @@index([supersededByGenerationId])
+  // Migration SQL adds: INDEX (project_id, test_case_code) WHERE deleted_at IS NULL
+  @@map("test_cases")
+}
+
+model TestStep {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  testCaseId     String   @map("test_case_id") @db.Uuid
+  stepNumber     Int      @map("step_number")
+  action         String
+  expectedResult String?  @map("expected_result")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  testCase TestCase @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+
+  @@unique([testCaseId, stepNumber])
+  @@map("test_steps")
+}
+
+model ExportHistory {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  projectId     String       @map("project_id") @db.Uuid
+  format        ExportFormat
+  status        JobStatus    @default(PENDING)
+  filters       Json?
+  testCaseCount Int?         @map("test_case_count")
+  fileName      String?      @map("file_name") @db.VarChar(255)
+  storageKey    String?      @map("storage_key")
+  errorMessage  String?      @map("error_message")
+  expiresAt     DateTime?    @map("expires_at")
+  finishedAt    DateTime?    @map("finished_at")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([expiresAt])
+  @@map("export_history")
+}
