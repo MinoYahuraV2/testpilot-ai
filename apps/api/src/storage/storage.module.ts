@@ -22,7 +22,8 @@ export class StorageCleaner implements ProjectFilesCleanup {
         failed++;
       }
     }
-    if (failed > 0) this.logger.warn(`${failed} file(s) could not be deleted; cleanup job will retry`);
+    if (failed > 0)
+      this.logger.warn(`${failed} file(s) could not be deleted; cleanup job will retry`);
   }
 }
 
