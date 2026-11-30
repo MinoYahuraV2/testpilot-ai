@@ -28,8 +28,9 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
-# Local storage (uploads/exports in dev)
-storage/
+# Local file storage at runtime (STORAGE_DIR); not the src/storage module
+/storage/
+/apps/api/storage/
 
 # Test / coverage
 coverage/
