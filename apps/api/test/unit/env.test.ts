@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { envSchema, validateEnv } from '../../src/config/env.js';
+
+const required = {
+  DATABASE_URL: 'postgresql://u:p@localhost:5433/db',
+  REDIS_URL: 'redis://localhost:6379',
+  TOKEN_PEPPER: 'x'.repeat(32),
+};
+
+describe('validateEnv', () => {
+  it('applies the approved limit, quota and retention defaults', () => {
+    const env = validateEnv(required);
+    expect(env).toMatchObject({
+      API_PORT: 3001,
+      LIMIT_MANUAL_TEXT_MAX_CHARS: 50_000,
+      LIMIT_UPLOAD_MAX_BYTES: 10_485_760,
+      LIMIT_UPLOAD_MAX_PAGES: 50,
+      LIMIT_REQUIREMENT_ITEMS_PER_GENERATION: 200,
+      LIMIT_TEST_CASES_PER_GENERATION: 100,
+      LIMIT_CHUNK_INPUT_TOKENS: 8_000,
+      QUOTA_ACTIVE_GENERATIONS_PER_REQUIREMENT: 1,
+      QUOTA_ACTIVE_GENERATIONS_PER_PROJECT: 3,
+      QUOTA_GENERATIONS_PER_PROJECT_PER_DAY: 30,
+      RETENTION_UPLOAD_DAYS: 30,
+      RETENTION_EXPORT_DAYS: 7,
+    });
+  });
+
+  it('coerces numeric overrides from strings', () => {
+    expect(validateEnv({ ...required, QUOTA_GENERATIONS_PER_PROJECT_PER_DAY: '5' })).toMatchObject({
+      QUOTA_GENERATIONS_PER_PROJECT_PER_DAY: 5,
+    });
+  });
+
+  it('rejects a short TOKEN_PEPPER', () => {
+    expect(() => validateEnv({ ...required, TOKEN_PEPPER: 'short' })).toThrow(/TOKEN_PEPPER/);
+  });
+
+  it('rejects missing DATABASE_URL and non-positive limits', () => {
+    expect(() => validateEnv({ ...required, DATABASE_URL: undefined })).toThrow(/DATABASE_URL/);
+    expect(() => validateEnv({ ...required, LIMIT_UPLOAD_MAX_PAGES: '0' })).toThrow(
+      /LIMIT_UPLOAD_MAX_PAGES/,
+    );
+  });
+
+  it('does not define any LLM_* key (LLM secrets belong to ai-engine only)', () => {
+    expect(Object.keys(envSchema.shape).filter((key) => key.startsWith('LLM_'))).toEqual([]);
+  });
+});

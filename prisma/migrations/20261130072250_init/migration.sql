@@ -338,13 +338,15 @@ ALTER TABLE "test_steps"
   ADD CONSTRAINT "test_steps_step_number_positive_chk"
   CHECK ("step_number" >= 1);
 
--- Soft delete is all-or-nothing, and only SUPERSEDED rows point at a superseding generation.
+-- Soft delete is all-or-nothing, and only SUPERSEDED rows point at a superseding
+-- generation. Written with IS NULL / IS NOT DISTINCT FROM so no branch can
+-- evaluate to NULL (a NULL CHECK result counts as "pass" in Postgres).
 ALTER TABLE "test_cases"
   ADD CONSTRAINT "test_cases_soft_delete_consistent_chk"
   CHECK (
-    ("deleted_at" IS NULL AND "deletion_reason" IS NULL AND "superseded_by_generation_id" IS NULL)
-    OR ("deleted_at" IS NOT NULL AND "deletion_reason" = 'USER_DELETED' AND "superseded_by_generation_id" IS NULL)
-    OR ("deleted_at" IS NOT NULL AND "deletion_reason" = 'SUPERSEDED' AND "superseded_by_generation_id" IS NOT NULL)
+    ("deleted_at" IS NULL) = ("deletion_reason" IS NULL)
+    AND ("superseded_by_generation_id" IS NOT NULL)
+      = ("deletion_reason" IS NOT DISTINCT FROM 'SUPERSEDED')
   );
 
 -- approved_at is set exactly when status = APPROVED.
