@@ -13,6 +13,7 @@ const pairs: [string, readonly string[], Record<string, string>][] = [
   ['OutputLanguage', shared.OUTPUT_LANGUAGES, db.OutputLanguage],
   ['ExportFormat', shared.EXPORT_FORMATS, db.ExportFormat],
   ['JobStatus', shared.JOB_STATUSES, db.JobStatus],
+  ['AccessGrant', shared.ACCESS_GRANTS, db.AccessGrant],
 ];
 
 describe('shared-types enum parity with Prisma', () => {

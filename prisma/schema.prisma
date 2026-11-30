@@ -75,6 +75,11 @@ enum ExportFormat {
   JSON
 }
 
+enum AccessGrant {
+  CREATOR
+  ACCESS_LINK
+}
+
 enum JobStatus {
   PENDING
   PROCESSING
@@ -92,7 +97,8 @@ model AnonymousSession {
   expiresAt  DateTime? @map("expires_at")
   revokedAt  DateTime? @map("revoked_at")
 
-  projects Project[]
+  projects      Project[]
+  projectAccess ProjectSessionAccess[]
 
   @@index([expiresAt])
   @@map("anonymous_sessions")
@@ -111,7 +117,8 @@ model Project {
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
 
-  ownerSession     AnonymousSession?    @relation(fields: [ownerSessionId], references: [id], onDelete: SetNull)
+  ownerSession     AnonymousSession?      @relation(fields: [ownerSessionId], references: [id], onDelete: SetNull)
+  sessionAccess    ProjectSessionAccess[]
   accessTokens     ProjectAccessToken[]
   uploadedFiles    UploadedFile[]
   requirements     Requirement[]
@@ -135,10 +142,32 @@ model ProjectAccessToken {
   revokedAt  DateTime? @map("revoked_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project       Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  grantedAccess ProjectSessionAccess[]
 
   @@index([projectId])
   @@map("project_access_tokens")
+}
+
+/// Which sessions may open which projects. The creator gets a CREATOR row; a session that
+/// exchanges an access link gets an ACCESS_LINK row tied to that link. Revoking a link
+/// deletes the rows it granted (ADR-0016). Every project access check reads this table.
+model ProjectSessionAccess {
+  sessionId      String      @map("session_id") @db.Uuid
+  projectId      String      @map("project_id") @db.Uuid
+  grantedVia     AccessGrant @map("granted_via")
+  accessTokenId  String?     @map("access_token_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at")
+  lastAccessedAt DateTime    @default(now()) @map("last_accessed_at")
+
+  session     AnonymousSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  project     Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  accessToken ProjectAccessToken? @relation(fields: [accessTokenId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, projectId])
+  @@index([projectId])
+  @@index([accessTokenId])
+  @@map("project_session_access")
 }
 
 model UploadedFile {
@@ -154,8 +183,8 @@ model UploadedFile {
   deletedAt        DateTime? @map("deleted_at")
   createdAt        DateTime  @default(now()) @map("created_at")
 
-  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  requirements Requirement[]
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requirement Requirement?
 
   @@index([projectId])
   @@index([retainUntil])
@@ -165,7 +194,8 @@ model UploadedFile {
 model Requirement {
   id             String     @id @default(uuid(7)) @db.Uuid
   projectId      String     @map("project_id") @db.Uuid
-  uploadedFileId String?    @map("uploaded_file_id") @db.Uuid
+  /// One uploaded file = one requirement (ADR-0020).
+  uploadedFileId String?    @unique @map("uploaded_file_id") @db.Uuid
   title          String     @db.VarChar(300)
   content        String
   contentHash    String     @map("content_hash") @db.Char(64)
@@ -179,27 +209,33 @@ model Requirement {
   generations  Generation[]
 
   @@index([projectId, createdAt])
-  @@index([uploadedFileId])
   @@map("requirements")
 }
 
 /// A single requirement statement with a stable project-wide code (REQ-001).
 /// Referenced from test_cases.source_references for traceability/coverage.
 model RequirementItem {
-  id            String   @id @default(uuid(7)) @db.Uuid
-  projectId     String   @map("project_id") @db.Uuid
-  requirementId String   @map("requirement_id") @db.Uuid
-  code          String   @db.VarChar(20)
+  id            String    @id @default(uuid(7)) @db.Uuid
+  projectId     String    @map("project_id") @db.Uuid
+  requirementId String    @map("requirement_id") @db.Uuid
+  code          String    @db.VarChar(20)
   content       String
-  orderIndex    Int      @map("order_index")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  /// Nearest heading above the item in the source text, if any.
+  heading       String?   @db.VarChar(500)
+  /// 1-based PDF page the item starts on, if known.
+  sourcePage    Int?      @map("source_page")
+  orderIndex    Int       @map("order_index")
+  /// Soft delete: codes of removed items are never reused (ADR-0018).
+  deletedAt     DateTime? @map("deleted_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
   project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   requirement Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, code])
   @@index([requirementId, orderIndex])
+  // Migration SQL adds: INDEX (requirement_id, order_index) WHERE deleted_at IS NULL
   @@map("requirement_items")
 }
 

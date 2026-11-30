@@ -45,6 +45,9 @@ export type OutputLanguage = (typeof OUTPUT_LANGUAGES)[number];
 export const EXPORT_FORMATS = ['XLSX', 'CSV', 'JSON'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
+export const ACCESS_GRANTS = ['CREATOR', 'ACCESS_LINK'] as const;
+export type AccessGrant = (typeof ACCESS_GRANTS)[number];
+
 export const JOB_STATUSES = ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
