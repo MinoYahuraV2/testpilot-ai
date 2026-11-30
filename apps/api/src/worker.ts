@@ -1,13 +1,19 @@
 import 'reflect-metadata';
-import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { GENERATION_QUEUE } from './queue/queue.constants.js';
+import { Logger } from 'nestjs-pino';
+import { GENERATION_QUEUE, MAINTENANCE_QUEUE } from './queue/queue.constants.js';
 import { WorkerModule } from './queue/worker.module.js';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.createApplicationContext(WorkerModule);
+  const app = await NestFactory.createApplicationContext(WorkerModule, { bufferLogs: true });
+  app.useLogger(app.get(Logger));
   app.enableShutdownHooks();
-  Logger.log(`Worker started, consuming queue "${GENERATION_QUEUE}"`, 'Worker');
+  app
+    .get(Logger)
+    .log(
+      `Worker started, consuming queues "${GENERATION_QUEUE}", "${MAINTENANCE_QUEUE}"`,
+      'Worker',
+    );
 }
 
 void bootstrap();

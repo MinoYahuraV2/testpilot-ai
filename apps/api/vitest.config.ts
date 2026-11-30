@@ -1,5 +1,9 @@
 import swc from 'unplugin-swc';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
+
+const RUN = Date.now();
 
 export default defineConfig({
   // SWC (not esbuild) so Nest decorator metadata is emitted in tests.
@@ -7,7 +11,11 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     environment: 'node',
-    env: { LOG_LEVEL: 'silent', RATE_LIMIT_KEY_PREFIX: `test-${Date.now()}` },
+    env: {
+      LOG_LEVEL: 'silent',
+      RATE_LIMIT_KEY_PREFIX: `test-${RUN}`,
+      STORAGE_DIR: join(tmpdir(), `testpilot-storage-${RUN}`),
+    },
     // e2e/db suites share one database; keep files sequential.
     fileParallelism: false,
     testTimeout: 20_000,

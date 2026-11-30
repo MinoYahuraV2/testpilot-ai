@@ -107,19 +107,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
       exception instanceof Prisma.PrismaClientValidationError
     ) {
       const code = 'code' in exception ? exception.code : undefined;
-      this.logger.error({ requestId, err: { type: exception.name, code } }, 'Database error');
+      this.logger.error(
+        `Database error ${exception.name} code=${code ?? 'none'} requestId=${requestId}`,
+      );
       return;
     }
     if (exception instanceof Error) {
       this.logger.error(
-        {
-          requestId,
-          err: { type: exception.name, message: exception.message, stack: exception.stack },
-        },
-        'Unhandled error',
+        `Unhandled ${exception.name}: ${exception.message} requestId=${requestId}`,
+        exception.stack,
       );
       return;
     }
-    this.logger.error({ requestId }, 'Unhandled non-error exception');
+    this.logger.error(`Unhandled non-error exception requestId=${requestId}`);
   }
 }

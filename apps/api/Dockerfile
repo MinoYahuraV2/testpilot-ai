@@ -22,6 +22,7 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out/package.json ./package.json
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
 COPY --from=build --chown=node:node /repo/apps/api/dist ./dist
+RUN mkdir -p /app/storage && chown node:node /app/storage
 USER node
 EXPOSE 3001
 CMD ["node", "dist/main.js"]

@@ -13,6 +13,7 @@ import { RateLimitGuard, RateLimitModule } from './rate-limit/rate-limit.guard.j
 import { RedisModule } from './redis/redis.module.js';
 import { OriginGuard, SessionGuard } from './session/session.guards.js';
 import { SessionModule } from './session/session.module.js';
+import { StorageModule } from './storage/storage.module.js';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { SessionModule } from './session/session.module.js';
     PrismaModule,
     RedisModule,
     RateLimitModule,
+    StorageModule,
     SessionModule,
     ProjectsModule,
   ],

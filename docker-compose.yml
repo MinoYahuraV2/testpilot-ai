@@ -70,6 +70,9 @@ services:
       REDIS_URL: redis://redis:6379
       AI_ENGINE_URL: http://ai-engine:8000
       TOKEN_PEPPER: ${TOKEN_PEPPER:-change-me-to-a-random-32-plus-character-secret}
+      STORAGE_DIR: /app/storage
+    volumes:
+      - storage-data:/app/storage
     ports:
       - '${API_PORT:-3001}:3001'
     depends_on:
@@ -107,6 +110,9 @@ services:
       REDIS_URL: redis://redis:6379
       AI_ENGINE_URL: http://ai-engine:8000
       TOKEN_PEPPER: ${TOKEN_PEPPER:-change-me-to-a-random-32-plus-character-secret}
+      STORAGE_DIR: /app/storage
+    volumes:
+      - storage-data:/app/storage
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -167,3 +173,5 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  # Uploaded/exported files, shared by api and worker (STORAGE_PROVIDER=local).
+  storage-data:
