@@ -12,7 +12,11 @@ export interface TestApp {
   logs: string[];
 }
 
-/** Boots the real AppModule with the real HTTP setup (configureApp). */
+/**
+ * Boots the real AppModule with the real HTTP setup (configureApp).
+ * captureLogs only works for the first app created in a test file: nestjs-pino keeps its
+ * root logger in module state.
+ */
 export async function createTestApp(
   options: {
     captureLogs?: boolean;

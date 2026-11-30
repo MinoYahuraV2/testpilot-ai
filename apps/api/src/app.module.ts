@@ -8,6 +8,7 @@ import { HealthController } from './health/health.controller.js';
 import { AppLoggerModule } from './logging/logging.module.js';
 import { LimitsController } from './meta/limits.controller.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { ProjectsModule } from './projects/projects.module.js';
 import { RateLimitGuard, RateLimitModule } from './rate-limit/rate-limit.guard.js';
 import { RedisModule } from './redis/redis.module.js';
 import { OriginGuard, SessionGuard } from './session/session.guards.js';
@@ -21,6 +22,7 @@ import { SessionModule } from './session/session.module.js';
     RedisModule,
     RateLimitModule,
     SessionModule,
+    ProjectsModule,
   ],
   controllers: [HealthController, LimitsController],
   providers: [
