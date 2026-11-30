@@ -1,0 +1,6 @@
+Login Requirements ข้อกำหนดการเข้าสู่ระบบ
+FR-01 The user must log in with email and password
+FR-02 ผู้ใช้ต้องเข้าสู่ระบบด้วยอีเมลและรหัสผ่าน
+FR-03 After 5 failed attempts the account is locked for 15 minutes (บัญชีจะถูกล็อก 15 นาที)
+FR-04 ปุ่ม Forgot password ต้องส่งลิงก์รีเซ็ตไปยังอีเมลภายใน 1 นาที
+FR-05 The session expires after 30 minutes of inactivity

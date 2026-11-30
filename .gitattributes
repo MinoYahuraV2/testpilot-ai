@@ -10,3 +10,7 @@
 *.xlsx binary
 *.woff binary
 *.woff2 binary
+
+# Document fixtures are compared byte for byte (encodings, CRLF); only expectations are text.
+services/ai-engine/tests/fixtures/documents/** binary
+services/ai-engine/tests/fixtures/documents/*.expected*.txt text eol=lf

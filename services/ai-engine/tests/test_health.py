@@ -21,6 +21,7 @@ def test_health_reports_ok_without_llm_settings(client: TestClient) -> None:
     body = response.json()
     assert body["status"] == "ok"
     assert body["llm_configured"] is False
+    assert isinstance(body["pdftotext_available"], bool)
 
 
 def test_health_never_exposes_the_api_key(client: TestClient) -> None:

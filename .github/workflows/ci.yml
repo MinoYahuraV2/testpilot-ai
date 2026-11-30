@@ -102,6 +102,10 @@ jobs:
           working-directory: services/ai-engine
           enable-cache: true
 
+      - name: Install Poppler (pdftotext)
+        working-directory: .
+        run: sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
+
       - name: Install
         run: uv sync --locked
 
