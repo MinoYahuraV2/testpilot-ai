@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/*.tsbuildinfo
+apps/api/src/generated
+services/ai-engine/.venv
+**/__pycache__
+.git
+.github
+.env
+.env.*
+!.env.example
+storage
+docs
+*.log
