@@ -4,7 +4,7 @@ import { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
 import { redisOptionsFromUrl } from './redis-options.js';
 
-/** Small Redis client for health checks and (later) rate limiting. Not used by BullMQ. */
+/** Redis client for health checks and rate limiting. BullMQ uses its own connections. */
 @Injectable()
 export class RedisService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
@@ -21,12 +21,17 @@ export class RedisService implements OnModuleDestroy {
     this.client.on('error', (error: Error) => this.logger.warn(`Redis error: ${error.message}`));
   }
 
+  /** Returns the client, connecting first if needed. Throws if Redis is unreachable. */
+  async connected(): Promise<Redis> {
+    if (this.client.status === 'wait' || this.client.status === 'end') {
+      await this.client.connect();
+    }
+    return this.client;
+  }
+
   async ping(): Promise<boolean> {
     try {
-      if (this.client.status === 'wait' || this.client.status === 'end') {
-        await this.client.connect();
-      }
-      return (await this.client.ping()) === 'PONG';
+      return (await (await this.connected()).ping()) === 'PONG';
     } catch {
       return false;
     }

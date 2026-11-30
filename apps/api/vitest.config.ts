@@ -7,6 +7,7 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     environment: 'node',
+    env: { LOG_LEVEL: 'silent' },
     // e2e/db suites share one database; keep files sequential.
     fileParallelism: false,
     testTimeout: 20_000,

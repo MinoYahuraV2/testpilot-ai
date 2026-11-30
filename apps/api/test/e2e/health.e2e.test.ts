@@ -1,36 +1,23 @@
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AppModule } from '../../src/app.module.js';
-import { configureApp } from '../../src/configure-app.js';
 import { WorkerModule } from '../../src/queue/worker.module.js';
 import { RedisService } from '../../src/redis/redis.module.js';
+import { createTestApp } from '../support/app.js';
 
 /** Requires the infra from `docker compose up -d --wait` (or CI service containers). */
-
-async function createApp(
-  overrides?: (builder: ReturnType<typeof Test.createTestingModule>) => void,
-) {
-  const builder = Test.createTestingModule({ imports: [AppModule] });
-  overrides?.(builder);
-  const app = (await builder.compile()).createNestApplication();
-  configureApp(app);
-  await app.init();
-  return app;
-}
 
 describe('GET /api/health', () => {
   let app: INestApplication;
   beforeAll(async () => {
-    app = await createApp();
+    ({ app } = await createTestApp());
   });
   afterAll(async () => {
     await app?.close();
   });
 
-  it('returns 200 when database and redis are up', async () => {
+  it('returns 200 when database and redis are up (not wrapped in the envelope)', async () => {
     const res = await request(app.getHttpServer()).get('/api/health').expect(200);
     expect(res.body).toMatchObject({
       status: 'ok',
@@ -39,10 +26,11 @@ describe('GET /api/health', () => {
     expect(typeof res.body.timestamp).toBe('string');
   });
 
-  it('sets security headers (helmet)', async () => {
+  it('sets security headers (helmet) and a request id', async () => {
     const res = await request(app.getHttpServer()).get('/api/health');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-powered-by']).toBeUndefined();
+    expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('serves the OpenAPI document listing the health route', async () => {
@@ -58,11 +46,16 @@ describe('GET /api/health', () => {
 describe('GET /api/health with Redis down', () => {
   let app: INestApplication;
   beforeAll(async () => {
-    app = await createApp((builder) =>
-      builder
-        .overrideProvider(RedisService)
-        .useValue({ ping: async () => false, onModuleDestroy: async () => undefined }),
-    );
+    ({ app } = await createTestApp({
+      override: (builder) =>
+        builder.overrideProvider(RedisService).useValue({
+          ping: async () => false,
+          connected: async () => {
+            throw new Error('down');
+          },
+          onModuleDestroy: async () => undefined,
+        }),
+    }));
   });
   afterAll(async () => {
     await app?.close();

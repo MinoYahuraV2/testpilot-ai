@@ -7,6 +7,7 @@ export default defineConfig({
   test: {
     include: ['test/db/**/*.test.ts'],
     environment: 'node',
+    env: { LOG_LEVEL: 'silent' },
     fileParallelism: false,
     globalSetup: ['test/setup/db-global-setup.ts'],
     testTimeout: 20_000,

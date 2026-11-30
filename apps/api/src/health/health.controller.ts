@@ -2,12 +2,16 @@ import { Controller, Get, HttpStatus, Inject, Res } from '@nestjs/common';
 import { ApiOkResponse, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
 import type { HealthResponse } from '@testpilot/shared-types';
 import type { Response } from 'express';
+import { RawResponse } from '../common/envelope.interceptor.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SkipDefaultRateLimit } from '../rate-limit/rate-limit.guard.js';
 import { RedisService } from '../redis/redis.module.js';
 import { APP_VERSION } from '../version.js';
 
 @ApiTags('health')
 @Controller('health')
+@RawResponse()
+@SkipDefaultRateLimit()
 export class HealthController {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,

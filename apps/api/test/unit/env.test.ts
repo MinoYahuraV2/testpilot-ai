@@ -46,4 +46,24 @@ describe('validateEnv', () => {
   it('does not define any LLM_* key (LLM secrets belong to ai-engine only)', () => {
     expect(Object.keys(envSchema.shape).filter((key) => key.startsWith('LLM_'))).toEqual([]);
   });
+
+  it('parses booleans, origin lists and the approved phase 2 defaults', () => {
+    const env = validateEnv({
+      ...required,
+      COOKIE_SECURE: 'false',
+      WEB_ORIGINS: 'http://a.test, https://b.test',
+    });
+    expect(env.COOKIE_SECURE).toBe(false);
+    expect(env.WEB_ORIGINS).toEqual(['http://a.test', 'https://b.test']);
+    expect(validateEnv(required)).toMatchObject({
+      COOKIE_SECURE: true,
+      TRUST_PROXY_HOPS: 0,
+      SESSION_TTL_DAYS: 90,
+      SESSION_REFRESH_INTERVAL_HOURS: 24,
+      LIMIT_UPLOAD_TEXT_MAX_CHARS: 200_000,
+      LIMIT_PROJECTS_PER_SESSION: 100,
+      RETENTION_UNATTACHED_UPLOAD_HOURS: 24,
+      STORAGE_PROVIDER: 'local',
+    });
+  });
 });
