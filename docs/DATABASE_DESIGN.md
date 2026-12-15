@@ -60,20 +60,20 @@ Adding an enum value needs a migration. `packages/shared-types` mirrors these an
 
 ## Delete rules
 
-| Relation                                     | On delete | Why                                                      |
-| -------------------------------------------- | --------- | -------------------------------------------------------- |
-| project -> all project-owned rows            | CASCADE   | Deleting a project removes all its data                  |
-| anonymous_session -> projects                | SET NULL  | Project survives (still reachable via access link)       |
-| requirement -> generations                   | SET NULL  | History kept; `requirement_snapshot` preserves the input |
-| requirement -> requirement_items             | CASCADE   | Items belong to their requirement                        |
-| uploaded_file -> requirements                | SET NULL  | Files expire (retention) but requirements stay           |
-| generation -> test_cases (produced by)       | RESTRICT  | A generation with test cases cannot be deleted directly  |
-| generation -> test_cases (superseded by)     | SET NULL  |                                                          |
-| generation -> generations (regenerated from) | SET NULL  |                                                          |
-| test_case -> test_steps                      | CASCADE   |                                                          |
-| session -> project_session_access            | CASCADE   | Expired sessions are cleaned up (ADR-0022)               |
-| project -> project_session_access            | CASCADE   |                                                          |
-| access link -> project_session_access        | CASCADE   | Rows granted by a link go with it; re-issue deletes them |
+| Relation                                     | On delete | Why                                                                                            |
+| -------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------- |
+| project -> all project-owned rows            | CASCADE   | Deleting a project removes all its data                                                        |
+| anonymous_session -> projects                | SET NULL  | Project survives (still reachable via access link)                                             |
+| requirement -> generations                   | SET NULL  | History kept; `requirement_snapshot` preserves the input                                       |
+| requirement -> requirement_items             | CASCADE   | Items belong to their requirement                                                              |
+| uploaded_file -> requirements                | NO ACTION | An upload in use cannot be deleted alone (composite FK, ADR-0023); retention only soft-deletes |
+| generation -> test_cases (produced by)       | RESTRICT  | A generation with test cases cannot be deleted directly                                        |
+| generation -> test_cases (superseded by)     | SET NULL  |                                                                                                |
+| generation -> generations (regenerated from) | SET NULL  |                                                                                                |
+| test_case -> test_steps                      | CASCADE   |                                                                                                |
+| session -> project_session_access            | CASCADE   | Expired sessions are cleaned up (ADR-0022)                                                     |
+| project -> project_session_access            | CASCADE   |                                                                                                |
+| access link -> project_session_access        | CASCADE   | Rows granted by a link go with it; re-issue deletes them                                       |
 
 Phase 2 migration (`20261130155508_phase2_access_and_items`) also adds, by hand: partial index
 `requirement_items_live_requirement_order_idx` (`requirement_id`, `order_index`) WHERE
@@ -81,6 +81,18 @@ Phase 2 migration (`20261130155508_phase2_access_and_items`) also adds, by hand:
 
 > = 1); check `project_session_access_grant_consistent_chk` (`access_token_id` set exactly when
 > `granted_via = ACCESS_LINK`). Covered by `apps/api/test/db/phase2.db.test.ts`.
+
+Code review migration (`20261215134124_review_fixes_integrity`, ADR-0023):
+
+- Composite FKs: `project_session_access (access_token_id, project_id)` ->
+  `project_access_tokens (id, project_id)` (CASCADE), and `requirements (uploaded_file_id,
+project_id)` -> `uploaded_files (id, project_id)` (NO ACTION: an upload in use cannot be
+  deleted alone; a project delete removes both). One upload = one requirement is now the
+  unique index `(uploaded_file_id, project_id)`.
+- Partial unique index `project_access_tokens_one_active_per_project_key` on `project_id`
+  WHERE `revoked_at IS NULL`. Before creating it, the migration revokes all but the newest
+  active link per project and deletes the grants of the links it revoked.
+- Backfill: a `CREATOR` grant for every project whose owner session still exists.
 
 Project deletion with generations and test cases was tested against RESTRICT (Postgres
 processes the cascade before checking) and works: see `apps/api/test/db/schema.db.test.ts`.

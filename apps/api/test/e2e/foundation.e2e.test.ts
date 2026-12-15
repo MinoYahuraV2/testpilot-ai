@@ -63,7 +63,8 @@ class ProbeController {
 
   @Get('crash')
   crash() {
-    throw new Error('boom');
+    // A parser-style message quoting user input (code review M2).
+    throw new TypeError(`Unexpected token in "${SECRET}"`);
   }
 
   @Post('echo')
@@ -132,7 +133,7 @@ describe('API foundation', () => {
       code: 'INTERNAL_ERROR',
       message: 'Internal server error',
     });
-    expect(JSON.stringify(res.body)).not.toContain('boom');
+    expect(JSON.stringify(res.body)).not.toContain(SECRET);
   });
 
   it('uses the error envelope for unknown routes', async () => {
@@ -163,6 +164,15 @@ describe('API foundation', () => {
         .set('X-Forwarded-For', '203.0.113.7')
         .expect(200);
     }
+  });
+
+  it('logs unexpected errors as type + stack frames only, never their message (M2)', async () => {
+    await request(app.getHttpServer()).get('/api/probe/crash').expect(500);
+    const all = logs.join('');
+    expect(all).toContain('Unhandled TypeError');
+    expect(all).toMatch(/at .*foundation\.e2e\.test\.ts:\d+:\d+/);
+    expect(all).not.toContain(SECRET);
+    expect(all).not.toContain('Unexpected token');
   });
 
   it('never logs request bodies, query strings, cookies or headers', async () => {

@@ -49,6 +49,7 @@ export class CleanupService {
     return report;
   }
 
+  /** Marks the row deleted first (only if still live), then removes the bytes. */
   private async expiredUploads(now: Date): Promise<number> {
     let total = 0;
     for (;;) {
@@ -59,34 +60,54 @@ export class CleanupService {
       });
       if (files.length === 0) return total;
       for (const file of files) {
-        await this.storage.delete(file.storageKey);
-        await this.prisma.uploadedFile.update({ where: { id: file.id }, data: { deletedAt: now } });
+        const claimed = await this.prisma.uploadedFile.updateMany({
+          where: { id: file.id, deletedAt: null },
+          data: { deletedAt: now },
+        });
+        if (claimed.count === 1) await this.storage.delete(file.storageKey);
       }
       total += files.length;
     }
   }
 
-  private async unattachedUploads(now: Date): Promise<number> {
+  /**
+   * Deletes the row only if no requirement uses it, in one statement, and only then the
+   * bytes (review finding M3). Attaching locks the row (FOR UPDATE) and the composite FK
+   * blocks deleting a referenced row, so a concurrent attach either wins (the delete
+   * removes nothing or fails) or finds the upload gone (404).
+   */
+  async unattachedUploads(now: Date): Promise<number> {
     const hours = this.config.get('RETENTION_UNATTACHED_UPLOAD_HOURS', { infer: true });
+    const cutoff = new Date(now.getTime() - hours * HOUR);
     let total = 0;
+    const skipped = new Set<string>();
     for (;;) {
       const files = await this.prisma.uploadedFile.findMany({
         where: {
           requirement: { is: null },
-          createdAt: { lt: new Date(now.getTime() - hours * HOUR) },
+          createdAt: { lt: cutoff },
+          id: { notIn: [...skipped] },
         },
         select: { id: true, storageKey: true },
         take: BATCH,
       });
       if (files.length === 0) return total;
       for (const file of files) {
-        await this.storage.delete(file.storageKey);
-        await this.prisma.uploadedFile.delete({ where: { id: file.id } });
+        const deleted = await this.prisma.$executeRaw`
+          DELETE FROM uploaded_files f
+          WHERE f.id = ${file.id}::uuid
+            AND NOT EXISTS (SELECT 1 FROM requirements r WHERE r.uploaded_file_id = f.id)`.catch(
+          () => 0, // attached concurrently (FK): keep it
+        );
+        if (deleted === 1) {
+          await this.storage.delete(file.storageKey);
+          total++;
+        } else {
+          skipped.add(file.id);
+        }
       }
-      total += files.length;
     }
   }
-
   private async expiredExports(now: Date): Promise<number> {
     let total = 0;
     for (;;) {

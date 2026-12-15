@@ -45,4 +45,16 @@ describe('rate limits (trusted proxy)', () => {
     const refreshed = await createSession('198.51.100.1', cookie).expect(200);
     expect(refreshed.body.data.created).toBe(false);
   });
+
+  it('behind the Next.js rewrite without X-Forwarded-For, all clients share one bucket', async () => {
+    // The rewrite does not set X-Forwarded-For (Step 0 spike, re-checked through the real
+    // Next.js dev server for M1): every request then carries the proxy's own address.
+    // Production needs a load balancer that sets the header (ADR-0021).
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const res = await request(app.getHttpServer()).post('/api/session').set('Origin', WEB_ORIGIN);
+      statuses.push(res.status);
+    }
+    expect(statuses).toEqual([200, 200, 200, 429]);
+  });
 });

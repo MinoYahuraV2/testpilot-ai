@@ -243,11 +243,18 @@ Status values: **Accepted** (in force), **Superseded**, **Proposed**.
 - Decision: Fixed-window counters in Redis, shared by all API instances; fail open if Redis is
   down. Default 300 requests/min per session; stricter limits on session creation, link
   exchange, previews and uploads (`RATE_LIMIT_*` in `.env.example`).
-- Per-IP limits apply only when `TRUST_PROXY_HOPS > 0`. Step 0 spike: the Next.js rewrite does
-  **not** add `X-Forwarded-For` (it passes through a client-sent one, which cannot be trusted),
-  so behind the rewrite alone the client IP is unknown and per-IP limits are off. A real
-  reverse proxy in front of the web app must set the header before enabling them. IPs are only
-  used as HMAC-hashed Redis keys.
+- Per-IP limits apply only when `TRUST_PROXY_HOPS > 0`. Topology (made explicit after code
+  review M1): local dev and docker compose run browser -> web (Next.js rewrite) -> API, which
+  is one hop, so `.env.example` and compose set `TRUST_PROXY_HOPS=1`. The rewrite passes a
+  client-sent `X-Forwarded-For` through but does not set it (Step 0 spike, re-checked through
+  the real Next.js dev server): with the header, per-IP limits apply per client; without it,
+  all clients share the web server's bucket. In dev the header is client-controlled, so
+  production must put a load balancer in front of the web app that overwrites
+  `X-Forwarded-For` with the client address. The schema default stays 0 (trust nothing)
+  for unknown deployments. Session creation and link exchange keep global fallback limits
+  (`RATE_LIMIT_SESSION_CREATE_GLOBAL_PER_MINUTE`, `RATE_LIMIT_EXCHANGE_GLOBAL_PER_MINUTE`),
+  so they stay bounded when the client IP is unknown. IPs are only used as HMAC-hashed
+  Redis keys.
 
 ## ADR-0022 File storage and cleanup
 
@@ -258,3 +265,27 @@ Status values: **Accepted** (in force), **Superseded**, **Proposed**.
   uploads past `retain_until` (30 days; row kept with `deleted_at`), unattached uploads older
   than 24 h, export files past `expires_at` (7 days), sessions expired/revoked over 30 days ago,
   and orphaned files older than 1 h.
+
+## ADR-0023 Concurrency and integrity rules (code review fixes)
+
+- Status: Accepted (product owner approved the review findings, 2026-12-15)
+- Decision:
+  - Every mutation of project data authorizes inside its own transaction: it locks the
+    project row (`SELECT ... FOR UPDATE`) and then checks `project_session_access` in a
+    separate statement, so the check sees every committed revocation. Lock order is project,
+    then requirement, then upload. Read-only endpoints check access without locking.
+  - Link rotation and link exchange take the same project lock. Exchange re-reads the token
+    after taking it, so a link revoked by a concurrent re-issue never grants access. Rotation
+    revokes the old link before inserting the new one; a partial unique index allows one
+    active link per project.
+  - Composite foreign keys keep references inside one project: an access grant's link
+    (`access_token_id`, `project_id`) and a requirement's upload (`uploaded_file_id`,
+    `project_id`). An upload that a requirement uses cannot be deleted on its own.
+  - The cleanup job deletes an unattached upload row in one conditional statement before it
+    deletes the bytes; attaching locks the upload row, so the two cannot interleave.
+  - Unexpected errors are logged as error type, request id and stack frames only (no message).
+  - `pdftotext` output is capped (`pdftotext_max_output_bytes`), and leftover temp files
+    are swept when the AI engine starts.
+  - `normalize_text` repeats its Thai repairs until nothing changes, so it is idempotent
+    (property test over 20,000 random strings).
+  - `COOKIE_SECURE=false` is rejected when `NODE_ENV=production`.

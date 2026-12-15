@@ -101,6 +101,11 @@ jobs:
       - name: API schema integration tests
         run: pnpm --filter @testpilot/api test:db
 
+      # Web component tests (added on feat/web-foundation). --if-present keeps main green
+      # until the web package defines a test script.
+      - name: Web tests
+        run: pnpm --filter @testpilot/web run --if-present test
+
   ai-engine:
     name: AI engine (ruff, pytest)
     runs-on: ubuntu-latest

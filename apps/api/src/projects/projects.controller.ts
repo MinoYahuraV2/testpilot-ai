@@ -9,7 +9,7 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   type AccessLink,
   type AccessLinkStatus,
@@ -80,6 +80,7 @@ export class ProjectsController {
 
   @Delete(':id')
   @HttpCode(204)
+  @ApiNoContentResponse({ description: 'Deleted' })
   @ApiOperation({ summary: 'Delete a project and everything in it (no undo)' })
   @ApiErrors(400, 401, 403, 404)
   async remove(@SessionId() sessionId: string, @Param('id', UuidPipe) id: string): Promise<void> {
@@ -120,7 +121,7 @@ export class AccessLinksController {
 
   @Post('exchange')
   @HttpCode(200)
-  @RateLimit(RATE_LIMITS.exchangePerSession, RATE_LIMITS.exchangePerIp)
+  @RateLimit(RATE_LIMITS.exchangePerSession, RATE_LIMITS.exchangePerIp, RATE_LIMITS.exchangeGlobal)
   @ApiOperation({
     summary: 'Exchange an access link token for access to its project',
     description:

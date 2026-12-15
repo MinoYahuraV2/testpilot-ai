@@ -203,3 +203,94 @@ describe('requirements', () => {
     await expectDbError(prisma.requirement.create({ data }), UNIQUE);
   });
 });
+
+describe('code review M4/M5: cross-project references are impossible', () => {
+  const FK = ['P2003', '23503'];
+
+  it('M4: an access grant cannot point to another project link', async () => {
+    const a = await sessionAndProject();
+    const b = await sessionAndProject();
+    const linkOfB = await prisma.projectAccessToken.create({
+      data: { projectId: b.project.id, tokenHash: hash() },
+    });
+    const joiner = await prisma.anonymousSession.create({ data: { tokenHash: hash() } });
+    await expectDbError(
+      prisma.projectSessionAccess.create({
+        data: {
+          sessionId: joiner.id,
+          projectId: a.project.id,
+          grantedVia: 'ACCESS_LINK',
+          accessTokenId: linkOfB.id,
+        },
+      }),
+      FK,
+    );
+  });
+
+  it('M5: a requirement cannot use an upload of another project', async () => {
+    const a = await sessionAndProject();
+    const b = await sessionAndProject();
+    const fileOfB = await prisma.uploadedFile.create({
+      data: {
+        projectId: b.project.id,
+        originalFilename: 'b.txt',
+        mimeType: 'text/plain',
+        sizeBytes: 1,
+        sha256: hash(),
+        storageKey: `k/${hash()}`,
+      },
+    });
+    await expectDbError(
+      prisma.requirement.create({
+        data: {
+          projectId: a.project.id,
+          uploadedFileId: fileOfB.id,
+          title: 'R',
+          content: 'c',
+          contentHash: hash(),
+          sourceType: 'TXT',
+        },
+      }),
+      FK,
+    );
+  });
+
+  it('M5: an upload in use cannot be deleted directly, but a project delete removes both', async () => {
+    const { project } = await sessionAndProject();
+    const file = await prisma.uploadedFile.create({
+      data: {
+        projectId: project.id,
+        originalFilename: 'a.txt',
+        mimeType: 'text/plain',
+        sizeBytes: 1,
+        sha256: hash(),
+        storageKey: `k/${hash()}`,
+      },
+    });
+    await prisma.requirement.create({
+      data: {
+        projectId: project.id,
+        uploadedFileId: file.id,
+        title: 'R',
+        content: 'c',
+        contentHash: hash(),
+        sourceType: 'TXT',
+      },
+    });
+    await expectDbError(prisma.uploadedFile.delete({ where: { id: file.id } }), FK);
+    await prisma.project.delete({ where: { id: project.id } });
+    expect(await prisma.uploadedFile.count({ where: { id: file.id } })).toBe(0);
+  });
+
+  it('H2: at most one active link per project; revoked links may accumulate', async () => {
+    const { project } = await sessionAndProject();
+    await prisma.projectAccessToken.create({
+      data: { projectId: project.id, tokenHash: hash(), revokedAt: new Date() },
+    });
+    await prisma.projectAccessToken.create({ data: { projectId: project.id, tokenHash: hash() } });
+    await expectDbError(
+      prisma.projectAccessToken.create({ data: { projectId: project.id, tokenHash: hash() } }),
+      ['P2002', '23505'],
+    );
+  });
+});

@@ -71,6 +71,9 @@ services:
       AI_ENGINE_URL: http://ai-engine:8000
       TOKEN_PEPPER: ${TOKEN_PEPPER:-change-me-to-a-random-32-plus-character-secret}
       STORAGE_DIR: /app/storage
+      # Topology (ADR-0021): browser -> web (Next.js rewrite) -> api = one proxy hop.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      WEB_ORIGINS: ${WEB_ORIGINS:-http://localhost:3000}
     volumes:
       - storage-data:/app/storage
     ports:

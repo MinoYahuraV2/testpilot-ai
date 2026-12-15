@@ -63,3 +63,29 @@ def test_is_idempotent() -> None:
 )
 def test_join_wrapped(left: str, right: str, joined: str) -> None:
     assert join_wrapped(left, right) == joined
+
+
+def test_duplicated_tone_marks_before_a_vowel_are_fixed_in_one_pass() -> None:
+    # Reproduction from code review (M7): ? + mai ek + mai ek + sara i.
+    raw = "\u0e01\u0e48\u0e48\u0e34"
+    once = normalize_text(raw)
+    assert once == "\u0e01\u0e34\u0e48"  # ???
+    assert normalize_text(once) == once
+
+
+def test_idempotent_on_random_thai_mark_sequences() -> None:
+    """Property test: normalize(normalize(x)) == normalize(x) for 20,000 random strings
+    built from Thai consonants, vowels, tone marks, sara am parts, PUA glyphs and spaces."""
+    import random
+
+    alphabet = (
+        [chr(c) for c in range(0x0E01, 0x0E2F)]  # consonants
+        + [chr(c) for c in range(0x0E30, 0x0E3B)]  # vowels incl. upper/lower
+        + [chr(c) for c in range(0x0E40, 0x0E4F)]  # leading vowels, tone marks, signs
+        + ["\u0e4d\u0e32", "\uf70a", "\uf701", "\uf713", " ", "\n", "\t", "a", "1", "\u200b"]
+    )
+    rng = random.Random(20261215)  # noqa: S311 - fixed seed for a reproducible test
+    for _ in range(20_000):
+        sample = "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 12)))
+        once = normalize_text(sample)
+        assert normalize_text(once) == once, repr(sample)

@@ -232,3 +232,42 @@ def test_sniff_kind() -> None:
     assert sniff_kind(b"PK\x03\x04....") == "docx"
     assert sniff_kind(b"hello") == "txt"
     assert sniff_kind(b"\x00\x00binary") is None
+
+
+# ----------------------------------------------------------------------------- M6, temp files
+
+
+def test_pdftotext_output_is_capped() -> None:
+    capped = Settings(pdftotext_max_output_bytes=100)
+    with pytest.raises(ExtractionError) as error:
+        extract((DOCS / "thai_word_sarabun.pdf").read_bytes(), "pdf", capped, 50)
+    assert error.value.code == "FILE_TOO_LARGE"
+
+
+def test_pdftotext_timeout_is_enforced() -> None:
+    slow = Settings(extract_timeout_seconds=0)
+    with pytest.raises(ExtractionError) as error:
+        extract((DOCS / "thai_word_sarabun.pdf").read_bytes(), "pdf", slow, 50)
+    assert error.value.code == "CORRUPT_FILE"
+    assert "too long" in error.value.message
+
+
+def test_no_temp_files_are_left_behind_and_old_ones_are_swept(tmp_path, monkeypatch) -> None:
+    import os
+    import tempfile
+    import time
+
+    from ai_engine.extract import TEMP_PREFIX, sweep_temp_files
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    extract((DOCS / "mixed_th_en.pdf").read_bytes(), "pdf", SETTINGS, 50)
+    assert list(tmp_path.glob(f"{TEMP_PREFIX}*")) == []
+
+    stale = tmp_path / f"{TEMP_PREFIX}stale.pdf"
+    fresh = tmp_path / f"{TEMP_PREFIX}fresh.pdf"
+    stale.write_bytes(b"x")
+    fresh.write_bytes(b"x")
+    old = time.time() - 7200
+    os.utime(stale, (old, old))
+    assert sweep_temp_files() == 1
+    assert not stale.exists() and fresh.exists()

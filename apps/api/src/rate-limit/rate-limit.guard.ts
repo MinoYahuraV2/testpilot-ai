@@ -179,6 +179,12 @@ export const RATE_LIMITS = {
     windowMs: MINUTE,
     by: 'session',
   },
+  exchangeGlobal: {
+    name: 'exchange-global',
+    limit: 'RATE_LIMIT_EXCHANGE_GLOBAL_PER_MINUTE',
+    windowMs: MINUTE,
+    by: 'global',
+  },
   exchangePerIp: {
     name: 'exchange-ip',
     limit: 'RATE_LIMIT_EXCHANGE_PER_IP_PER_15_MINUTES',

@@ -14,6 +14,9 @@ export default defineConfig({
     env: {
       LOG_LEVEL: 'silent',
       RATE_LIMIT_KEY_PREFIX: `test-${RUN}`,
+      // The suite creates hundreds of sessions a minute; tests of the global limits set them.
+      RATE_LIMIT_SESSION_CREATE_GLOBAL_PER_MINUTE: '100000',
+      RATE_LIMIT_EXCHANGE_GLOBAL_PER_MINUTE: '100000',
       STORAGE_DIR: join(tmpdir(), `testpilot-storage-${RUN}`),
     },
     // e2e/db suites share one database; keep files sequential.
