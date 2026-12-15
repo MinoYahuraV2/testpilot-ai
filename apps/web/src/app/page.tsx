@@ -46,7 +46,7 @@ function ProjectList() {
             >
               <FolderOpen className="size-5 shrink-0 text-teal-700" aria-hidden />
               <div className="min-w-0">
-                <p className="truncate font-semibold">{project.name}</p>
+                <p className="wrap-anywhere font-semibold">{project.name}</p>
                 <p className="mt-1 text-xs text-slate-500">
                   {dateTH.format(new Date(project.lastAccessedAt))}
                 </p>
@@ -68,7 +68,9 @@ function ProjectList() {
                     {project.name}
                   </h3>
                   {project.description && (
-                    <p className="mt-1 truncate text-sm text-slate-500">{project.description}</p>
+                    <p className="mt-1 wrap-anywhere text-sm leading-6 text-slate-500">
+                      {project.description}
+                    </p>
                   )}
                 </div>
                 <div>

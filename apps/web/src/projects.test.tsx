@@ -102,7 +102,7 @@ it('sorts recent projects by access time and shows live counts', async () => {
   await screen.findByText(th.recent);
   expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', path);
   expect(screen.getAllByText('ข้อกำหนด 2 · กรณีทดสอบ 10')).toHaveLength(2);
-  expect(screen.getAllByText('ฉบับร่าง 3 · อนุมัติแล้ว 5 · ไม่ผ่าน 2')).toHaveLength(2);
+  expect(screen.getAllByText('ฉบับร่าง 3 · อนุมัติแล้ว 5 · ไม่รับ 2')).toHaveLength(2);
 });
 it('can retry dashboard failures', async () => {
   server.use(http.get(projects, () => HttpResponse.error(), { once: true }));
@@ -133,7 +133,8 @@ it('validates Thai inputs, defaults to EN and exposes a copyable link only until
   fireEvent.change(name, { target: { value: '  ระบบจอง  ' } });
   fireEvent.click(dialog().getByLabelText(th.languages.TH));
   confirm(th.create);
-  expect(await screen.findByText(th.once)).toBeVisible();
+  await screen.findByText(th.linkTitle);
+  expect(screen.getByRole('dialog')).toHaveTextContent(th.once);
   expect(body).toEqual({ name: project.name, description: null, outputLanguage: 'TH' });
   const link = window.location.origin + '/access#t=' + token;
   expect(screen.getByLabelText(th.link)).toHaveValue(link);
@@ -152,7 +153,7 @@ it('keeps the form open on save error', async () => {
   click(th.create);
   fireEvent.change(dialog().getByLabelText(th.name), { target: { value: 'งาน' } });
   confirm(th.create);
-  expect(await dialog().findByText(th.offline)).toBeVisible();
+  expect(await dialog().findByRole('alert')).toHaveTextContent(th.offline);
   expect(dialog().getByLabelText(th.name)).toHaveValue('งาน');
 });
 it('loads the workspace with empty requirements and disabled generation', async () => {
@@ -177,7 +178,7 @@ it('retries the requirements list independently', async () => {
     ),
   );
   workspace();
-  await screen.findByText(th.offline);
+  expect(await screen.findByRole('alert')).toHaveTextContent(th.offline);
   click(th.retry);
   expect(await screen.findByText('เข้าสู่ระบบ')).toBeVisible();
 });
@@ -224,11 +225,13 @@ it('warns before replacing the link and drops the new token on close', async () 
   server.use(http.post(url + '/access-links', rotate));
   workspace();
   await screen.findByText(project.name);
-  click(th.newLink);
-  expect(dialog().getByText(th.rotateWarning)).toBeVisible();
+  click('สร้างลิงก์ใหม่');
+  expect(dialog().getByRole('heading', { name: 'สร้างลิงก์ใหม่' })).toBeVisible();
+  expect(screen.getByRole('dialog')).toHaveTextContent(th.rotateWarning);
   expect(rotate).not.toHaveBeenCalled();
-  confirm(th.createLink);
-  await screen.findByText(th.once);
+  confirm('สร้างลิงก์ใหม่');
+  await screen.findByText(th.linkTitle);
+  expect(screen.getByRole('dialog')).toHaveTextContent(th.once);
   expect(rotate).toHaveBeenCalledOnce();
   click(th.done);
   expect(screen.queryByLabelText(th.link)).toBeNull();

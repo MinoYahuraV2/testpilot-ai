@@ -129,9 +129,21 @@
   }
 }
 
-:lang(th):is(h1, h2, h3, [role='alert'] p) {
+/* Let the Thai dictionary choose word boundaries. Only long user text and
+   identifiers opt into emergency wrapping. */
+html:lang(th) {
+  word-break: normal;
+  line-break: auto;
+  overflow-wrap: normal;
+}
+:lang(th):is(h1, h2, h3, p, [role='alert'], [role='status']) {
   text-wrap: pretty;
-  overflow-wrap: anywhere;
+}
+/* Move short compounds as a unit, but allow reflow at extreme zoom. */
+.thai-phrase {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
 }
 dialog::backdrop {
   background: rgb(15 23 42 / 0.44);

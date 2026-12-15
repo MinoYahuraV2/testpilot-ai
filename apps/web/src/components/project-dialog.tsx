@@ -15,6 +15,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { th } from '@/lib/th';
 import { useProjectForm } from '@/lib/use-project-form';
 import { Button } from './ui/button';
+import { ThaiText } from './thai-text';
 import { ErrorState } from './states';
 
 type Action =
@@ -50,9 +51,11 @@ function LinkResult({
       <h2 id="dialog-title" className="text-xl font-semibold">
         {th.linkTitle}
       </h2>
-      <p className="mt-3 text-sm leading-6">{th.once}</p>
+      <p className="mt-3 text-sm leading-6">
+        <ThaiText text={th.once} />
+      </p>
       <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950">
-        {th.rights}
+        <ThaiText text={th.rights} />
       </p>
       <label className="mt-5 block text-sm font-medium">
         {th.link}
@@ -66,7 +69,7 @@ function LinkResult({
       </label>
       {failed && (
         <p className="mt-2 text-sm text-red-700" role="alert">
-          {th.copyFailed}
+          <ThaiText text={th.copyFailed} />
         </p>
       )}
       <div className="mt-6 flex flex-wrap justify-end gap-3">
@@ -250,7 +253,9 @@ export function ProjectDialog({ mode, project, close }: Props) {
               <p className="mt-4 font-medium wrap-anywhere">{project?.name}</p>
               <p className="mt-4 flex gap-3 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950">
                 <TriangleAlert className="size-5 shrink-0" aria-hidden />
-                {mode === 'remove' ? th.deleteWarning : th.rotateWarning}
+                <span className="min-w-0">
+                  <ThaiText text={mode === 'remove' ? th.deleteWarning : th.rotateWarning} />
+                </span>
               </p>
             </>
           )}
@@ -277,7 +282,7 @@ export function ProjectDialog({ mode, project, close }: Props) {
                 : mode === 'edit'
                   ? th.save
                   : mode === 'rotate'
-                    ? th.createLink
+                    ? th.newLink
                     : mode === 'remove'
                       ? th.remove
                       : th.create}

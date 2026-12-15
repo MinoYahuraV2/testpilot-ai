@@ -1,6 +1,7 @@
 import { CircleAlert, Inbox, LoaderCircle } from 'lucide-react';
 import { ApiError, NetworkError } from '@/lib/api-client';
 import { th } from '@/lib/th';
+import { ThaiText } from './thai-text';
 import { Button } from '@/components/ui/button';
 
 export function LoadingState({ label = th.loading }: { label?: string }) {
@@ -10,7 +11,9 @@ export function LoadingState({ label = th.loading }: { label?: string }) {
       className="flex items-center gap-3 px-5 py-7 text-sm text-muted-foreground sm:px-7"
     >
       <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
-      {label}
+      <span className="min-w-0">
+        <ThaiText text={label} />
+      </span>
     </div>
   );
 }
@@ -24,8 +27,14 @@ export function EmptyState({
   return (
     <div className="rounded-xl border border-dashed p-8 text-center">
       <Inbox aria-hidden className="mx-auto mb-3 size-6 text-muted-foreground" />
-      <h2 className="font-medium">{title}</h2>
-      {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+      <h2 className="font-medium">
+        <ThaiText text={title} />
+      </h2>
+      {description && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          <ThaiText text={description} />
+        </p>
+      )}
     </div>
   );
 }
@@ -43,11 +52,13 @@ export function ErrorState({ error, retry }: { error: Error; retry?: () => void 
   return (
     <div role="alert" className="flex items-start gap-3 px-5 py-6 sm:px-7">
       <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-red-600" />
-      <div>
-        <p className="leading-7">{errorMessage(error)}</p>
+      <div className="min-w-0">
+        <p className="leading-7">
+          <ThaiText text={errorMessage(error)} />
+        </p>
         {id && (
-          <p className="mt-1 break-all text-xs text-slate-600">
-            {th.reference} <span className="font-mono">{id}</span>
+          <p className="mt-1 text-xs text-slate-600">
+            {th.reference} <span className="font-mono wrap-anywhere">{id}</span>
           </p>
         )}
         {retry && (

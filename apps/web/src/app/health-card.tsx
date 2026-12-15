@@ -55,8 +55,8 @@ export function HealthCard() {
         })}
       </dl>
       {data.requestId && (
-        <p className="break-all px-5 pb-4 text-xs sm:px-7">
-          {th.reference} {data.requestId}
+        <p className="px-5 pb-4 text-xs sm:px-7">
+          {th.reference} <span className="wrap-anywhere">{data.requestId}</span>
         </p>
       )}
       <div className="flex flex-wrap gap-3 items-center justify-between border-t bg-slate-50/60 px-5 py-3 sm:px-7">
