@@ -224,8 +224,8 @@ Status values: **Accepted** (in force), **Superseded**, **Proposed**.
     removed, whitespace collapsed. Limits count Unicode code points after normalization.
   - Limits (env): manual text 50,000 characters; uploaded text 200,000; files 10 MB; PDFs 50
     pages; DOCX no page limit (page counts are unreliable). Extension and content (magic bytes)
-    must agree. Encrypted PDFs (`ENCRYPTED_FILE`), PDFs without a text layer
-    (`NO_EXTRACTABLE_TEXT`), DOCX zip bombs (`FILE_TOO_LARGE`, > 100 MB uncompressed) and broken
+    must agree. PDFs that need a password to open (`ENCRYPTED_FILE`; owner-password-only PDFs are accepted, ADR-0024), PDFs without a text layer
+    (`NO_EXTRACTABLE_TEXT`), DOCX zip bombs (`ARCHIVE_EXPANSION_TOO_LARGE`, > 100 MB uncompressed, ADR-0025) and broken
     files (`CORRUPT_FILE`) have their own error codes.
 
 ## ADR-0020 Uploads and deletes
@@ -289,3 +289,51 @@ Status values: **Accepted** (in force), **Superseded**, **Proposed**.
   - `normalize_text` repeats its Thai repairs until nothing changes, so it is idempotent
     (property test over 20,000 random strings).
   - `COOKIE_SECURE=false` is rejected when `NODE_ENV=production`.
+
+## ADR-0024 PDF encryption policy
+
+- Status: Accepted (product owner decision D1, 2026-12-15)
+- Decision: A PDF that opens with an empty user password is accepted and extracted
+  normally. That covers files with only an owner password (printing or copying
+  restricted). A PDF that needs a user password to open is rejected with
+  `422 ENCRYPTED_FILE`.
+- Tests: fixture `limits/owner_only.pdf` is accepted and matches its expected text;
+  `limits/encrypted.pdf` is rejected.
+
+## ADR-0025 Requirement text limits and engine boundaries (step-7 review follow-ups)
+
+- Status: Accepted (product owner, 2026-12-15)
+- Decisions:
+  - DOCX files that expand past 100 MB uncompressed are rejected with their own code,
+    `413 ARCHIVE_EXPANSION_TOO_LARGE` (decision D2), instead of `FILE_TOO_LARGE`, which now
+    means only "the uploaded file is over 10 MB" (or a PDF with more text than `pdftotext`
+    output allows).
+  - The combined text of a requirement's items has the same budget as its text: 50,000
+    characters for manual requirements, 200,000 for uploaded ones. It is checked on create and
+    on every PATCH that sends items, after normalization (`413 TEXT_TOO_LONG`,
+    `details.field = "items"`).
+  - Two different item limits apply:
+    - **Per requirement: at most 1,000 items** (`MAX_ITEMS_PER_REQUIREMENT` in
+      `packages/api-contract`). This is a storage and validation limit. The AI engine
+      `/normalize` accepts exactly the batch this needs: 1 + 2 x 1,000 = 2,001 texts.
+    - **Per generation: at most 200 items** (`LIMIT_REQUIREMENT_ITEMS_PER_GENERATION`,
+      ADR-0006). Phase 4 enforces it when a generation starts. A requirement may have more
+      items than one generation covers; the preview shows the `ITEMS_OVER_GENERATION_LIMIT`
+      warning.
+  - Any unusable AI engine answer is `503 AI_ENGINE_UNAVAILABLE`: unreadable body, invalid
+    JSON, wrong shape, a `/normalize` answer with the wrong number of texts, or an error code
+    the API does not know. Title-only edits and deletes do not call the engine and work while
+    it is down.
+  - The upload's file type comes from the full original name. Only the stored display name is
+    shortened to 255 characters, and it keeps the extension.
+  - `UPLOAD_ALREADY_USED` is returned only for the unique index
+    `requirements_uploaded_file_id_project_id_key`.
+  - Reads include session membership in the query that returns the data.
+  - Every rate-limited endpoint documents `429` (`@ApiRateLimited()` on every controller;
+    `@RateLimit()` adds it too).
+  - Thai normalization orders each cluster of combining marks canonically in one pass:
+    vowels, then mai taikhu, then tone marks, then other signs; repeats dropped; sara am
+    recombined. It replaces the repeated-repair loop and is idempotent by construction
+    (property tests with mark runs up to 60).
+  - The Node storage provider removes its temp file when a write fails. The cleanup job
+    deletes `.tmp` files older than 1 hour left by crashes.
