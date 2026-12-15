@@ -145,6 +145,14 @@ def test_owner_password_only_pdf_is_read() -> None:
     assert "FR-05" in extract(_encrypted(""), "pdf", SETTINGS, 50).text
 
 
+def test_owner_password_only_fixture_extracts_exactly() -> None:
+    """D1: a permissions-restricted PDF that opens without a password is accepted."""
+    data = (DOCS.parent / "limits" / "owner_only.pdf").read_bytes()
+    assert PdfReader(io.BytesIO(data)).is_encrypted
+    expected = (DOCS / "mixed_th_en.pdf.expected.txt").read_text(encoding="utf-8")
+    assert squash(extract(data, "pdf", SETTINGS, 50).text) == squash(expected)
+
+
 def test_pdf_without_text_layer_is_rejected() -> None:
     writer = PdfWriter()
     writer.add_blank_page(width=595, height=842)
@@ -200,7 +208,8 @@ def test_docx_zip_bomb_is_rejected() -> None:
     assert len(buffer.getvalue()) < 2 * 1024 * 1024
     with pytest.raises(ExtractionError) as error:
         extract(buffer.getvalue(), "docx", SETTINGS, 50)
-    assert error.value.code == "FILE_TOO_LARGE"
+    assert error.value.code == "ARCHIVE_EXPANSION_TOO_LARGE"
+    assert error.value.status == 413
 
 
 # ----------------------------------------------------------------------------- TXT

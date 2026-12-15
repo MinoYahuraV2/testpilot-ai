@@ -5,11 +5,12 @@ also fixes the known Thai problems (ADR-0019):
 
 * Private Use Area glyphs (U+F700-U+F71A) that some Thai fonts use for shifted tone
   marks and vowels are mapped back to the real characters.
+* Every run of combining marks is put into one canonical order in a single pass: upper
+  and lower vowels, then mai taikhu, then tone marks, then the other signs. This moves
+  a tone mark stored before its vowel (which NFC does not fix, because most Thai vowels
+  have combining class 0) and drops repeated marks.
 * Sara am written as nikhahit + sara aa (U+0E4D U+0E32) is recombined into U+0E33,
-  also when a tone mark sits between or before them.
-* A tone mark stored before the upper/lower vowel it sits on is moved after the vowel
-  (the order NFC does not fix, because Thai vowels have combining class 0).
-* Doubled identical marks are collapsed.
+  also when tone marks sit between or before them.
 
 It also removes control/invisible characters, normalizes line endings and collapses
 runs of spaces and blank lines. Thai spaces are meaningful (phrase breaks) and are kept;
@@ -57,15 +58,40 @@ _INVISIBLE = {0xFEFF: None, 0x200B: None, 0x00AD: None, 0x2060: None}
 
 _TRANSLATE = {**_THAI_PUA, **_INVISIBLE}
 
-_TONE = "\u0e48-\u0e4b"  # mai ek .. mai chattawa
-_UPPER_LOWER_VOWEL = "\u0e31\u0e34-\u0e3a"  # mai han akat, sara i..ii, sara u..uu, phinthu
+#: Thai combining marks: mai han akat, sara i..phinthu, mai taikhu..yamakkan.
 _MARKS = "\u0e31\u0e34-\u0e3a\u0e47-\u0e4e"
 
-_SARA_AM_TONE_INSIDE = re.compile(f"\u0e4d([{_TONE}])\u0e32")  # nikhahit, tone, sara aa
-_SARA_AM_TONE_BEFORE = re.compile(f"([{_TONE}])\u0e4d\u0e32")  # tone, nikhahit, sara aa
-_SARA_AM_PLAIN = re.compile("\u0e4d\u0e32")
-_TONE_BEFORE_VOWEL = re.compile(f"([{_TONE}\u0e4c])([{_UPPER_LOWER_VOWEL}])")
-_DOUBLED_MARK = re.compile(f"([{_MARKS}])\\1+")
+# A cluster is a run of Thai combining marks, optionally followed by sara aa (U+0E32).
+_CLUSTER = re.compile(f"([{_MARKS}]+)(\u0e32?)")
+_NIKHAHIT = "\u0e4d"
+_SARA_AM = "\u0e33"
+
+
+def _mark_rank(ch: str) -> tuple[int, int]:
+    """Canonical position of a mark within its cluster: upper/lower vowels, then mai
+    taikhu, then tone marks, then thanthakhat/nikhahit/yamakkan. Ties are broken by the
+    Unicode combining class, so the result is already in NFC order."""
+    if ch == "\u0e31" or "\u0e34" <= ch <= "\u0e3a":
+        rank = 0
+    elif ch == "\u0e47":
+        rank = 1
+    elif "\u0e48" <= ch <= "\u0e4b":
+        rank = 2
+    else:
+        rank = 3
+    return rank, unicodedata.combining(ch)
+
+
+def _canonical_cluster(match: re.Match[str]) -> str:
+    marks, aa = match.group(1), match.group(2)
+    tail = aa
+    if aa and _NIKHAHIT in marks:
+        # nikhahit + sara aa, in any order with tone marks, is sara am (U+0E33).
+        marks = marks.replace(_NIKHAHIT, "")
+        tail = _SARA_AM
+    unique = dict.fromkeys(marks)  # drop repeated marks, keep first occurrence order
+    return "".join(sorted(unique, key=_mark_rank)) + tail
+
 
 _SPACES = re.compile(r"[ \t\u00a0\u2000-\u200a\u202f\u205f\u3000]+")
 _BLANK_LINES = re.compile(r"\n{3,}")
@@ -77,26 +103,13 @@ def _strip_controls(text: str) -> str:
     )
 
 
-def _fix_thai_once(text: str) -> str:
-    # Collapse duplicates first: "่่ิ" would otherwise only half-reorder (review finding M7).
-    text = _DOUBLED_MARK.sub("\\1", text)
-    text = _SARA_AM_TONE_INSIDE.sub("\\1\u0e33", text)
-    text = _SARA_AM_TONE_BEFORE.sub("\\1\u0e33", text)
-    text = _SARA_AM_PLAIN.sub("\u0e33", text)
-    text = _TONE_BEFORE_VOWEL.sub("\\2\\1", text)
-    return _DOUBLED_MARK.sub("\\1", text)
-
-
 def fix_thai(text: str) -> str:
-    """Repeats the repairs until nothing changes, so normalize_text is idempotent.
-    Each pass only moves marks forward or removes them, so this ends quickly; the cap is
-    a safety net for pathological input."""
-    for _ in range(8):
-        fixed = _fix_thai_once(text)
-        if fixed == text:
-            return fixed
-        text = fixed
-    return text
+    """Puts every cluster of Thai marks into one canonical order in a single pass
+    (review finding M7). Idempotent: a canonical cluster is a sorted, duplicate-free mark
+    run followed by nothing, sara aa without nikhahit, or sara am; none of these change
+    when processed again, and clusters never merge because they are separated by base
+    characters that the function does not remove."""
+    return _CLUSTER.sub(_canonical_cluster, text)
 
 
 def normalize_text(text: str) -> str:

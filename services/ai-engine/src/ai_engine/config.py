@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     docx_max_entries: int = 5000
     #: Cap for /split input, in characters (the API enforces the real limits).
     split_max_chars: int = 1_000_000
+    #: Cap for the sum of /normalize texts. Above the API's 5 MB JSON body limit, so any
+    #: request the API accepts is processed; the API enforces the real character limits.
+    normalize_max_chars: int = 6_000_000
 
     @property
     def llm_configured(self) -> bool:
