@@ -133,7 +133,8 @@ export function ProjectDialog({ mode, project, close }: Props) {
           showLink(project.id, data.token);
         } else if (mode === 'remove') {
           await api.remove(path);
-          cache.removeQueries({ queryKey: queryKeys.project(project.id) });
+          // The workspace uses gcTime: 0. Removing an observed query before navigation
+          // makes the mounted page fetch the deleted project again.
           void cache.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
           toast.success(th.deleted);
           close();

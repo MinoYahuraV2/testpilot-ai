@@ -205,7 +205,8 @@ it('edits project details and output language', async () => {
 });
 it('requires explicit confirmation before DELETE and handles 204', async () => {
   const remove = vi.fn(() => new HttpResponse(null, { status: 204 }));
-  server.use(http.delete(url, remove));
+  const read = vi.fn(() => json(project));
+  server.use(http.get(url, read), http.delete(url, remove));
   workspace();
   await screen.findByText(project.name);
   click(th.remove);
@@ -216,6 +217,7 @@ it('requires explicit confirmation before DELETE and handles 204', async () => {
   confirm(th.remove);
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/'));
   expect(remove).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledOnce();
 });
 it('warns before replacing the link and drops the new token on close', async () => {
   const rotate = vi.fn(() => json({ token, issuedAt: now }));
