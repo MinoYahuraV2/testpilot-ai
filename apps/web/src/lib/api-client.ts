@@ -68,11 +68,11 @@ export function createApiClient() {
       });
     return session;
   }
-  async function request<T, M = undefined>(config: AxiosRequestConfig) {
+  async function withSession<T>(run: () => Promise<T>) {
     const current = bootstrap();
     await current;
     try {
-      return await envelope<T, M>(config);
+      return await run();
     } catch (error) {
       if (!(
         error instanceof ApiError &&
@@ -82,8 +82,14 @@ export function createApiClient() {
         throw error;
       if (session === current) session = undefined;
       await bootstrap();
-      return envelope<T, M>(config);
+      return run();
     }
+  }
+  function request<T, M = undefined>(config: AxiosRequestConfig) {
+    return withSession(() => envelope<T, M>(config));
+  }
+  async function remove(url: string) {
+    await withSession(() => send<void>({ method: 'delete', url }));
   }
   async function health() {
     await bootstrap();
@@ -105,6 +111,6 @@ export function createApiClient() {
       });
     return { ...body, requestId };
   }
-  return { bootstrap, request, health };
+  return { bootstrap, request, remove, health };
 }
 export const api = createApiClient();

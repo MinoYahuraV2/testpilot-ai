@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   // Monorepo root, so standalone output includes workspace packages.
   outputFileTracingRoot: resolve(here, '../..'),
   poweredByHeader: false,
+  // Allow multipart overhead above the API's 10 MiB file limit.
+  experimental: { proxyClientMaxBodySize: '11mb' },
   devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,

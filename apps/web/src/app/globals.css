@@ -128,3 +128,11 @@
     @apply font-sans;
   }
 }
+
+:lang(th):is(h1, h2, h3, [role='alert'] p) {
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: rgb(15 23 42 / 0.44);
+}

@@ -1,5 +1,5 @@
 import { th } from '@/lib/th';
-import Home from '@/app/page';
+import Home from '@/app/status/page';
 import { ERROR_CODES } from '@testpilot/api-contract';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, screen } from '@testing-library/react';
@@ -154,7 +154,7 @@ it.each(ERROR_CODES)('shows Thai guidance for %s', (code) => {
   expect(alert).not.toHaveTextContent(/Technical details|hidden-id/);
 });
 
-it('preserves the home description when the API is offline', async () => {
+it('preserves the status description when the API is offline', async () => {
   server.use(
     http.get(base + '/health', () => HttpResponse.error()),
     http.post(base + '/session', () => HttpResponse.error()),
