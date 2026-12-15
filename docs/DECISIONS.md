@@ -155,3 +155,106 @@ Status values: **Accepted** (in force), **Superseded**, **Proposed**.
   `apps/api/src/config/env.ts` and `.env.example`). `anonymous_sessions.expires_at` and the
   cookie max-age are set from it.
 - Consequences: after expiry the user needs a project access link (ADR-0008) to get back in.
+
+## ADR-0015 Response envelope and errors
+
+- Status: Accepted (Phase 2 plan, product owner approved 2026-11-30)
+- Decision: Success responses are `{ "data": ..., "meta"?: ... }`. Errors are
+  `{ "error": { "code", "message", "details"?, "requestId" } }` from one global exception
+  filter. Codes are a fixed list in `packages/api-contract` (`ERROR_CODES`). Unexpected errors
+  are `500 INTERNAL_ERROR` with no internal detail. `GET /api/health` is not wrapped.
+- Validation uses Zod schemas from `packages/api-contract` through Nest 12's
+  `StandardSchemaValidationPipe`; unknown fields are stripped.
+
+## ADR-0016 Access checks and link revocation
+
+- Status: Accepted (product owner, 2026-11-30, questions 1-3)
+- Decision:
+  - `project_session_access` lists which sessions may open which projects (`CREATOR` or
+    `ACCESS_LINK`). Every project-scoped query goes through `ProjectAccessService`.
+  - No access: `404 NOT_FOUND`, identical to a random UUID. No valid session:
+    `401 SESSION_REQUIRED`. Malformed id: `400 INVALID_ID`.
+  - Re-issuing a link revokes the old link and removes access of every session that joined
+    through it. The session that re-issues keeps access.
+  - Link users have the same rights as the creator (no roles in the MVP; the link is also the
+    owner's recovery path).
+
+## ADR-0017 Session lifetime details
+
+- Status: Accepted (product owner, 2026-11-30, question 4); extends ADR-0014
+- Decision: Sliding TTL of 90 days from last activity. `expires_at` and the cookie are
+  refreshed at most once per `SESSION_REFRESH_INTERVAL_HOURS` (24); `last_seen_at` at most
+  once per `SESSION_TOUCH_INTERVAL_MINUTES` (60). Sessions are created only by
+  `POST /api/session` (rate limited), never as a side effect of other requests.
+  `COOKIE_SECURE` defaults to `true`; local dev may set `false` (Safari rejects Secure cookies
+  on http://localhost).
+- State-changing requests with an `Origin` header outside `WEB_ORIGINS` get
+  `403 ORIGIN_NOT_ALLOWED` (CSRF defence in depth on top of `SameSite=Lax`).
+
+## ADR-0018 Requirement items and editing
+
+- Status: Accepted (product owner, 2026-11-30, question 8)
+- Decision:
+  - Splitting is deterministic (AI engine `/split`): headings, numbered lists, bullets,
+    requirement IDs and paragraphs. No LLM. Users review and edit items before saving.
+  - Codes `REQ-001...` come from `projects.requirement_seq`, reserved atomically in the save
+    transaction, in item order.
+  - Editing: items sent with a code keep it, items without a code get new codes, live items
+    left out are soft-deleted (`deleted_at`). Codes are never reused.
+  - Editing or deleting a requirement is rejected with `409 REQUIREMENT_LOCKED` while a
+    generation for it is `PENDING` or `PROCESSING`.
+  - Phase 5: test cases that reference a soft-deleted code show "source requirement removed".
+
+## ADR-0019 Extraction, Thai text and limits
+
+- Status: Accepted (product owner, 2026-11-30, questions 5-7; Step 0 spike)
+- Decision:
+  - Extraction runs in the stateless AI engine (`/extract`). PDF text comes from Poppler
+    `pdftotext`; pypdf checks structure, encryption and page count. DOCX via python-docx; TXT as
+    UTF-8 (with/without BOM), UTF-16 with BOM, fallback TIS-620/Windows-874.
+  - Spike result (generated Thai fixtures): pypdf, pdfminer/pdfplumber and PDFium read the
+    Word-exported PDF correctly but lose 30-60% of characters on the LibreOffice PDF, whose
+    shaped Thai glyphs are mapped only through `/ActualText`. Poppler matched all three PDFs
+    exactly. pdfplumber was dropped.
+  - Line wraps in PDFs are re-joined using line geometry from `pdftotext -bbox-layout` (gap
+    below 70% of the document's paragraph gap). Known limit: a wrap at a space between two Thai
+    words loses that space.
+  - Every text (manual, extracted, edited) is normalized the same way: NFC, Thai PUA glyphs
+    mapped back, sara am recombined, tone/vowel order fixed, controls and invisible characters
+    removed, whitespace collapsed. Limits count Unicode code points after normalization.
+  - Limits (env): manual text 50,000 characters; uploaded text 200,000; files 10 MB; PDFs 50
+    pages; DOCX no page limit (page counts are unreliable). Extension and content (magic bytes)
+    must agree. Encrypted PDFs (`ENCRYPTED_FILE`), PDFs without a text layer
+    (`NO_EXTRACTABLE_TEXT`), DOCX zip bombs (`FILE_TOO_LARGE`, > 100 MB uncompressed) and broken
+    files (`CORRUPT_FILE`) have their own error codes.
+
+## ADR-0020 Uploads and deletes
+
+- Status: Accepted (product owner, 2026-11-30, questions 10-11)
+- Decision: One uploaded file becomes at most one requirement (`requirements.uploaded_file_id`
+  is unique); the title defaults to the file name and is editable. Project delete is a hard
+  delete after a confirm dialog, no undo; deleting a requirement also deletes its file.
+  Stored files are removed after the database commit (best effort; the cleanup job catches
+  failures).
+
+## ADR-0021 Rate limits and client IP
+
+- Status: Accepted (Phase 2 plan)
+- Decision: Fixed-window counters in Redis, shared by all API instances; fail open if Redis is
+  down. Default 300 requests/min per session; stricter limits on session creation, link
+  exchange, previews and uploads (`RATE_LIMIT_*` in `.env.example`).
+- Per-IP limits apply only when `TRUST_PROXY_HOPS > 0`. Step 0 spike: the Next.js rewrite does
+  **not** add `X-Forwarded-For` (it passes through a client-sent one, which cannot be trusted),
+  so behind the rewrite alone the client IP is unknown and per-IP limits are off. A real
+  reverse proxy in front of the web app must set the header before enabling them. IPs are only
+  used as HMAC-hashed Redis keys.
+
+## ADR-0022 File storage and cleanup
+
+- Status: Accepted (product owner, 2026-11-30, question 9)
+- Decision: `StorageProvider` interface (put/get/delete/exists/list); `STORAGE_PROVIDER=local`
+  now, S3 later. Keys are generated (`projects/<id>/uploads/<uuid>`), never user file names.
+  File bytes are never stored in Postgres. A daily worker job (`CLEANUP_CRON`) removes:
+  uploads past `retain_until` (30 days; row kept with `deleted_at`), unattached uploads older
+  than 24 h, export files past `expires_at` (7 days), sessions expired/revoked over 30 days ago,
+  and orphaned files older than 1 h.
