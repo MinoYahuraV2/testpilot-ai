@@ -4,6 +4,8 @@ Stateless by design (ADR-0001): called by the NestJS API/worker over HTTP, never
 reads Redis and never writes the database. Request content is never logged.
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Query, Request
@@ -13,15 +15,23 @@ from starlette.concurrency import run_in_threadpool
 
 from ai_engine import __version__
 from ai_engine.config import Settings, get_settings
-from ai_engine.extract import ExtractionError, FileKind, extract
+from ai_engine.extract import ExtractionError, FileKind, extract, sweep_temp_files
 from ai_engine.text.normalize import normalize_text
 from ai_engine.text.split import SourceKind, split_requirements
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    sweep_temp_files()
+    yield
+
 
 app = FastAPI(
     title="TestPilot AI Engine",
     version=__version__,
     docs_url="/docs",
     redoc_url=None,
+    lifespan=_lifespan,
 )
 
 

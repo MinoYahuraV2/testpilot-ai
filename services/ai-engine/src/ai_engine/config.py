@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     #: Poppler pdftotext binary (name on PATH or full path).
     pdftotext_path: str = "pdftotext"
     extract_timeout_seconds: int = 30
+    #: Cap on pdftotext output (plain text; 4x for the bbox layout). 200k Thai chars ~ 600 kB.
+    pdftotext_max_output_bytes: int = 8 * 1024 * 1024
     #: Request body cap for /extract (the API enforces the real 10 MB limit first).
     extract_max_bytes: int = 11 * 1024 * 1024
     docx_max_uncompressed_bytes: int = 100 * 1024 * 1024

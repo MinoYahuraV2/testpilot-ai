@@ -18,8 +18,11 @@ import re
 import statistics
 import subprocess
 import tempfile
+import threading
+import time
 import zipfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from docx import Document
@@ -204,35 +207,76 @@ def _recompute_starts(pages: list[str], joined: str) -> list[int]:
     return starts
 
 
+TEMP_PREFIX = "tp-extract-"
+
+
 def _run_pdftotext(data: bytes, settings: Settings, *, layout: bool) -> str:
-    fd, path = tempfile.mkstemp(suffix=".pdf", prefix="tp-extract-")
+    """Runs pdftotext with a timeout and a cap on its output (review finding M6): output is
+    read in chunks and the process is killed once it passes ``pdftotext_max_output_bytes``."""
+    limit = settings.pdftotext_max_output_bytes * (4 if layout else 1)
+    output, too_big, timed_out, returncode = b"", False, False, -1
+    fd, path = tempfile.mkstemp(suffix=".pdf", prefix=TEMP_PREFIX)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
-        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            [
-                settings.pdftotext_path,
-                "-q",
-                *(["-bbox-layout"] if layout else []),
-                "-enc",
-                "UTF-8",
-                "-eol",
-                "unix",
-                path,
-                "-",
-            ],
-            capture_output=True,
-            timeout=settings.extract_timeout_seconds,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise ExtractionError("CORRUPT_FILE", "The PDF took too long to process") from error
+        argv = [
+            settings.pdftotext_path,
+            "-q",
+            *(["-bbox-layout"] if layout else []),
+            "-enc",
+            "UTF-8",
+            "-eol",
+            "unix",
+            path,
+            "-",
+        ]
+        with subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+            argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        ) as process:
+            timer = threading.Timer(settings.extract_timeout_seconds, process.kill)
+            timer.start()
+            try:
+                output, too_big = _read_capped(process.stdout, limit)
+                if too_big:
+                    process.kill()
+                returncode = process.wait()
+            finally:
+                # The timer is no longer alive only if it fired (it is cancelled below).
+                timed_out = not timer.is_alive() and not too_big
+                timer.cancel()
     finally:
         with contextlib.suppress(OSError):
             os.unlink(path)
-    if completed.returncode != 0:
+    if too_big:
+        raise ExtractionError("FILE_TOO_LARGE", "The PDF contains more text than allowed")
+    if timed_out:
+        raise ExtractionError("CORRUPT_FILE", "The PDF took too long to process")
+    if returncode != 0:
         raise ExtractionError("CORRUPT_FILE", "The PDF file is damaged or unreadable")
-    return completed.stdout.decode("utf-8", errors="replace")
+    return output.decode("utf-8", errors="replace")
+
+
+def _read_capped(stream, limit: int) -> tuple[bytes, bool]:
+    chunks: list[bytes] = []
+    size = 0
+    while chunk := stream.read(65536):
+        size += len(chunk)
+        if size > limit:
+            return b"", True
+        chunks.append(chunk)
+    return b"".join(chunks), False
+
+
+def sweep_temp_files(max_age_seconds: int = 3600) -> int:
+    """Removes extraction temp files left behind by a crashed process (run at startup)."""
+    removed = 0
+    cutoff = time.time() - max_age_seconds
+    for path in Path(tempfile.gettempdir()).glob(f"{TEMP_PREFIX}*.pdf"):
+        with contextlib.suppress(OSError):
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+                removed += 1
+    return removed
 
 
 # ----------------------------------------------------------------------------- DOCX

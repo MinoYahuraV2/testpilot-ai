@@ -77,12 +77,26 @@ def _strip_controls(text: str) -> str:
     )
 
 
-def fix_thai(text: str) -> str:
+def _fix_thai_once(text: str) -> str:
+    # Collapse duplicates first: "่่ิ" would otherwise only half-reorder (review finding M7).
+    text = _DOUBLED_MARK.sub("\\1", text)
     text = _SARA_AM_TONE_INSIDE.sub("\\1\u0e33", text)
     text = _SARA_AM_TONE_BEFORE.sub("\\1\u0e33", text)
     text = _SARA_AM_PLAIN.sub("\u0e33", text)
     text = _TONE_BEFORE_VOWEL.sub("\\2\\1", text)
     return _DOUBLED_MARK.sub("\\1", text)
+
+
+def fix_thai(text: str) -> str:
+    """Repeats the repairs until nothing changes, so normalize_text is idempotent.
+    Each pass only moves marks forward or removes them, so this ends quickly; the cap is
+    a safety net for pathological input."""
+    for _ in range(8):
+        fixed = _fix_thai_once(text)
+        if fixed == text:
+            return fixed
+        text = fixed
+    return text
 
 
 def normalize_text(text: str) -> str:
