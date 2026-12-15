@@ -42,6 +42,15 @@ export function errorMessage(error: Error) {
   if (error instanceof NetworkError) return th.offline;
   if (error instanceof ApiError) {
     if (error.gatewayFailure) return th.offline;
+    const { code, details } = error.problem;
+    if (
+      code === 'TEXT_TOO_LONG' &&
+      details &&
+      typeof details === 'object' &&
+      'field' in details &&
+      details.field === 'items'
+    )
+      return th.itemsTooLong;
     if (Object.hasOwn(th.errors, error.problem.code)) return th.errors[error.problem.code];
     if (error.status >= 500) return th.errors.INTERNAL_ERROR;
   }

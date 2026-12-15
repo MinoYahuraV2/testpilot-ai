@@ -145,6 +145,25 @@ it('applies the shared contract transformations on submit', async () => {
   });
 });
 
+it.each([
+  [
+    'ARCHIVE_EXPANSION_TOO_LARGE',
+    undefined,
+    'ไฟล์ Word นี้มีเนื้อหาข้างในใหญ่ผิดปกติ กรุณาบันทึกไฟล์ใหม่หรือคัดลอกข้อความมาวางแทน',
+  ],
+  ['FILE_TOO_LARGE', undefined, 'ไฟล์มีขนาดเกิน 10 MB กรุณาลดขนาดไฟล์แล้วลองอีกครั้ง'],
+  [
+    'TEXT_TOO_LONG',
+    { field: 'items' },
+    'ข้อความของทุกรายการรวมกันยาวเกินกำหนด กรุณาย่อข้อความหรือแบ่งเป็นหลายข้อกำหนด',
+  ],
+  ['TEXT_TOO_LONG', { field: 'content' }, th.errors.TEXT_TOO_LONG],
+] as const)('explains %s with details %j', (code, details, expected) => {
+  const error = new ApiError(413, { code, details, message: 'Technical details', requestId: 'id' });
+  render(<ErrorState error={error} />);
+  expect(screen.getByRole('alert')).toHaveTextContent(expected);
+});
+
 it.each(ERROR_CODES)('shows Thai guidance for %s', (code) => {
   const error = new ApiError(400, { code, message: 'Technical details', requestId: 'hidden-id' });
   render(<ErrorState error={error} />);
