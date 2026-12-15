@@ -79,3 +79,9 @@ def test_extract_body_size_cap(client: TestClient) -> None:
 def test_extract_rejects_unknown_type(client: TestClient) -> None:
     response = client.post("/extract?type=exe", content=b"x")
     assert response.status_code == 422
+
+
+def test_normalize_endpoint(client: TestClient) -> None:
+    response = client.post("/normalize", json={"texts": ["\u0e19\u0e4d\u0e49\u0e32  x\r\n", ""]})
+    assert response.status_code == 200
+    assert response.json() == {"texts": ["\u0e19\u0e49\u0e33 x", ""]}
