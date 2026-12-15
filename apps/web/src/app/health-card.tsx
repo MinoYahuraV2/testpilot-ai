@@ -1,57 +1,67 @@
 'use client';
-
 import { useQuery } from '@tanstack/react-query';
-import type { HealthResponse } from '@testpilot/shared-types';
+import { Database, Layers, Server, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { LoadingState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api-client';
+import { queryKeys } from '@/lib/query-keys';
 
-async function fetchHealth(): Promise<HealthResponse> {
-  const res = await api.get<HealthResponse>('/health');
-  if (!res.data || typeof res.data !== 'object' || !('checks' in res.data)) {
-    throw new Error(`API unreachable (HTTP ${res.status})`);
-  }
-  return res.data;
-}
-
-function StatusBadge({ up }: { up: boolean }) {
-  return <Badge variant={up ? 'secondary' : 'destructive'}>{up ? 'up' : 'down'}</Badge>;
-}
-
-/** Phase 1 placeholder: proves web -> /api rewrite -> NestJS -> Postgres/Redis. */
 export function HealthCard() {
-  const { data, error, isPending } = useQuery({
-    queryKey: ['health'],
-    queryFn: fetchHealth,
-    refetchInterval: 10_000,
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: queryKeys.health,
+    queryFn: api.health,
+    refetchInterval: 10000,
   });
-
+  async function refresh() {
+    const result = await refetch();
+    if (result.isSuccess) toast.success('Service checks updated');
+  }
+  if (error) return <ErrorState error={error} retry={refresh} />;
+  if (!data) return <LoadingState label="Checking services…" />;
+  const services = [
+    ['API', Server, data.status],
+    ['Database', Database, data.checks.database],
+    ['Redis', Layers, data.checks.redis],
+  ] as const;
   return (
-    <Card className="w-full max-w-md" data-testid="health-card">
-      <CardHeader>
-        <CardTitle>System status</CardTitle>
-        <CardDescription>API health via the /api rewrite</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2 text-sm">
-        {isPending && <p>Checking…</p>}
-        {error && <p className="text-destructive">{(error as Error).message}</p>}
-        {data && (
-          <dl className="grid grid-cols-2 gap-2">
-            <dt>API</dt>
-            <dd data-testid="api-status">{data.status}</dd>
-            <dt>Database</dt>
-            <dd>
-              <StatusBadge up={data.checks.database === 'up'} />
-            </dd>
-            <dt>Redis</dt>
-            <dd>
-              <StatusBadge up={data.checks.redis === 'up'} />
-            </dd>
-            <dt>Version</dt>
-            <dd>{data.version}</dd>
-          </dl>
-        )}
-      </CardContent>
+    <Card className="gap-0 overflow-hidden py-0" data-testid="health-card">
+      <dl className="divide-y">
+        {services.map(([name, Icon, status]) => {
+          const healthy = status === 'ok' || status === 'up';
+          return (
+            <div key={name} className="flex items-center justify-between px-5 py-5 sm:px-7">
+              <dt className="flex items-center gap-3 text-sm font-medium">
+                <Icon aria-hidden className="size-5 text-slate-500" />
+                {name}
+              </dt>
+              <dd data-testid={name === 'API' ? 'api-status' : undefined}>
+                <Badge
+                  variant={healthy ? 'secondary' : 'destructive'}
+                  className={healthy ? 'bg-emerald-50 text-emerald-800' : ''}
+                >
+                  <span className="size-1.5 rounded-full bg-current" />
+                  {status}
+                </Badge>
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      {data.requestId && (
+        <p className="break-all px-5 pb-4 font-mono text-xs sm:px-7">
+          Request ID: {data.requestId}
+        </p>
+      )}
+      <div className="flex items-center justify-between border-t bg-slate-50/60 px-5 py-3 sm:px-7">
+        <span className="font-mono text-xs text-slate-600">Version {data.version}</span>
+        <Button variant="outline" size="sm" disabled={isFetching} onClick={refresh}>
+          <RefreshCw aria-hidden />
+          Refresh
+        </Button>
+      </div>
     </Card>
   );
 }
