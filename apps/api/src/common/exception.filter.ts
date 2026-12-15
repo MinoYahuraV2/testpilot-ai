@@ -113,12 +113,35 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
     if (exception instanceof Error) {
+      // Messages can carry user content (e.g. a parser quoting its input), so only the
+      // error type and sanitized stack frames are logged (review finding M2).
       this.logger.error(
-        `Unhandled ${exception.name}: ${exception.message} requestId=${requestId}`,
-        exception.stack,
+        `Unhandled ${safeName(exception)} requestId=${requestId}`,
+        sanitizeStack(exception.stack),
       );
       return;
     }
     this.logger.error(`Unhandled non-error exception requestId=${requestId}`);
   }
+}
+
+const NAME = /^[A-Za-z][A-Za-z0-9_.]{0,63}$/;
+/** `at fn (path:line:col)` or `at path:line:col`; path is absolute, node: or file:. */
+const FRAME =
+  /^at (?:[\w$.<>[\] ]+ \()?(?:file:\/\/\/|node:|[A-Za-z]:[\\/]|\/)[^\s()]*:\d+:\d+\)?$/;
+
+function safeName(error: Error): string {
+  const name = error.constructor?.name || error.name;
+  return NAME.test(name) ? name : 'Error';
+}
+
+/** Keeps only "at fn (file:line:col)" frames: no message line, no user data. */
+export function sanitizeStack(stack: string | undefined, maxFrames = 15): string | undefined {
+  if (!stack) return undefined;
+  const frames = stack
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => FRAME.test(line))
+    .slice(0, maxFrames);
+  return frames.length > 0 ? frames.join('\n') : undefined;
 }

@@ -66,4 +66,21 @@ describe('validateEnv', () => {
       STORAGE_PROVIDER: 'local',
     });
   });
+
+  it('defaults WEB_ORIGINS to the web dev servers on 3000 and 3100', () => {
+    expect(validateEnv(required).WEB_ORIGINS).toEqual([
+      'http://localhost:3000',
+      'http://localhost:3100',
+    ]);
+  });
+
+  it('rejects COOKIE_SECURE=false in production', () => {
+    expect(() =>
+      validateEnv({ ...required, NODE_ENV: 'production', COOKIE_SECURE: 'false' }),
+    ).toThrow(/COOKIE_SECURE=false is not allowed/);
+    expect(validateEnv({ ...required, NODE_ENV: 'production' }).COOKIE_SECURE).toBe(true);
+    expect(
+      validateEnv({ ...required, NODE_ENV: 'development', COOKIE_SECURE: 'false' }).COOKIE_SECURE,
+    ).toBe(false);
+  });
 });

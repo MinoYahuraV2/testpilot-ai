@@ -27,7 +27,7 @@ export const envSchema = z.object({
   /** Browser origins allowed to send mutating requests (comma separated). */
   WEB_ORIGINS: z
     .string()
-    .default('http://localhost:3000')
+    .default('http://localhost:3000,http://localhost:3100')
     .transform((value) =>
       value
         .split(',')
@@ -77,6 +77,8 @@ export const envSchema = z.object({
   RATE_LIMIT_SESSION_CREATE_GLOBAL_PER_MINUTE: positiveInt.default(120),
   RATE_LIMIT_EXCHANGE_PER_SESSION_PER_MINUTE: positiveInt.default(5),
   RATE_LIMIT_EXCHANGE_PER_IP_PER_15_MINUTES: positiveInt.default(10),
+  /** Global fallback so exchange stays bounded when the client IP is unknown (ADR-0021). */
+  RATE_LIMIT_EXCHANGE_GLOBAL_PER_MINUTE: positiveInt.default(120),
   RATE_LIMIT_UPLOADS_PER_SESSION_PER_HOUR: positiveInt.default(20),
   RATE_LIMIT_PREVIEWS_PER_SESSION_PER_HOUR: positiveInt.default(60),
 
@@ -94,9 +96,20 @@ export const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
+/** Rules across settings. */
+const envRules = envSchema.superRefine((env, ctx) => {
+  if (env.NODE_ENV === 'production' && !env.COOKIE_SECURE) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['COOKIE_SECURE'],
+      message: 'COOKIE_SECURE=false is not allowed when NODE_ENV=production',
+    });
+  }
+});
+
 /** Used by ConfigModule.forRoot({ validate }). Fails fast with a readable message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = envSchema.safeParse(raw);
+  const result = envRules.safeParse(raw);
   if (!result.success) {
     const details = result.error.issues
       .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)

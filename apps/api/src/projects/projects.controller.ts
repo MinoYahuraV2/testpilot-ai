@@ -120,7 +120,7 @@ export class AccessLinksController {
 
   @Post('exchange')
   @HttpCode(200)
-  @RateLimit(RATE_LIMITS.exchangePerSession, RATE_LIMITS.exchangePerIp)
+  @RateLimit(RATE_LIMITS.exchangePerSession, RATE_LIMITS.exchangePerIp, RATE_LIMITS.exchangeGlobal)
   @ApiOperation({
     summary: 'Exchange an access link token for access to its project',
     description:
