@@ -106,20 +106,24 @@ export class RequirementsService {
     await this.storage.put(storageKey, file.buffer);
     let row: { id: string };
     try {
-      row = await this.prisma.uploadedFile.create({
-        data: {
-          projectId,
-          originalFilename: fileName,
-          mimeType: MIME_TYPES[kind],
-          sizeBytes: file.size,
-          pageCount: extracted.page_count,
-          sha256: sha256(file.buffer),
-          storageKey,
-          retainUntil: new Date(
-            Date.now() + this.config.get('RETENTION_UPLOAD_DAYS', { infer: true }) * DAY,
-          ),
-        },
-        select: { id: true },
+      row = await this.prisma.$transaction(async (tx) => {
+        // Authorize and write under the project lock (review finding H3).
+        await this.access.lockProject(tx, sessionId, projectId);
+        return tx.uploadedFile.create({
+          data: {
+            projectId,
+            originalFilename: fileName,
+            mimeType: MIME_TYPES[kind],
+            sizeBytes: file.size,
+            pageCount: extracted.page_count,
+            sha256: sha256(file.buffer),
+            storageKey,
+            retainUntil: new Date(
+              Date.now() + this.config.get('RETENTION_UPLOAD_DAYS', { infer: true }) * DAY,
+            ),
+          },
+          select: { id: true },
+        });
       });
     } catch (error) {
       await this.cleaner.deleteFiles([storageKey]);
@@ -165,6 +169,7 @@ export class RequirementsService {
 
     const id = await this.prisma
       .$transaction(async (tx) => {
+        await this.access.lockProject(tx, sessionId, projectId);
         if (input.uploadedFileId) await this.claimUpload(tx, projectId, input);
         const first = await this.reserveCodes(tx, projectId, items.length);
         const requirement = await tx.requirement.create({
@@ -210,6 +215,9 @@ export class RequirementsService {
     const normalized = await this.normalizeInput(input.content, input.items);
 
     await this.prisma.$transaction(async (tx) => {
+      if ((await this.access.lockRequirement(tx, sessionId, requirementId)) !== projectId) {
+        throw AppError.notFound('Requirement');
+      }
       const current = await this.lockForChange(tx, requirementId);
       const data: Prisma.RequirementUpdateInput = {};
       if (input.title !== undefined) data.title = input.title;
@@ -232,6 +240,7 @@ export class RequirementsService {
   async remove(sessionId: string, requirementId: string): Promise<void> {
     await this.access.assertRequirement(sessionId, requirementId);
     const storageKey = await this.prisma.$transaction(async (tx) => {
+      await this.access.lockRequirement(tx, sessionId, requirementId);
       await this.lockForChange(tx, requirementId);
       const requirement = await tx.requirement.findUniqueOrThrow({
         where: { id: requirementId },
@@ -332,12 +341,18 @@ export class RequirementsService {
   }
 
   private async claimUpload(tx: Tx, projectId: string, input: CreateInput): Promise<void> {
-    const file = await tx.uploadedFile.findFirst({
-      where: { id: input.uploadedFileId, projectId, deletedAt: null },
-      select: { mimeType: true, requirement: { select: { id: true } } },
-    });
+    // Row lock: the cleanup job cannot delete the upload while it is being attached,
+    // and an upload the job already deleted is not found (review finding M3).
+    const rows = await tx.$queryRaw<{ mime_type: string; used: boolean }[]>`
+      SELECT f.mime_type,
+             EXISTS (SELECT 1 FROM requirements r WHERE r.uploaded_file_id = f.id) AS used
+      FROM uploaded_files f
+      WHERE f.id = ${input.uploadedFileId}::uuid AND f.project_id = ${projectId}::uuid
+        AND f.deleted_at IS NULL
+      FOR UPDATE OF f`;
+    const file = rows[0] ? { mimeType: rows[0].mime_type, used: rows[0].used } : null;
     if (!file) throw AppError.notFound('Upload');
-    if (file.requirement) {
+    if (file.used) {
       throw new AppError(
         409,
         'UPLOAD_ALREADY_USED',

@@ -145,7 +145,10 @@ model ProjectAccessToken {
   project       Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
   grantedAccess ProjectSessionAccess[]
 
+  /// Target of the composite FK from project_session_access (grant and link share a project).
+  @@unique([id, projectId])
   @@index([projectId])
+  // Migration SQL adds: UNIQUE (project_id) WHERE revoked_at IS NULL (one active link per project)
   @@map("project_access_tokens")
 }
 
@@ -162,7 +165,7 @@ model ProjectSessionAccess {
 
   session     AnonymousSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   project     Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  accessToken ProjectAccessToken? @relation(fields: [accessTokenId], references: [id], onDelete: Cascade)
+  accessToken ProjectAccessToken? @relation(fields: [accessTokenId, projectId], references: [id, projectId], onDelete: Cascade)
 
   @@id([sessionId, projectId])
   @@index([projectId])
@@ -186,6 +189,8 @@ model UploadedFile {
   project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   requirement Requirement?
 
+  /// Target of the composite FK from requirements (file and requirement share a project).
+  @@unique([id, projectId])
   @@index([projectId])
   @@index([retainUntil])
   @@map("uploaded_files")
@@ -195,7 +200,7 @@ model Requirement {
   id             String     @id @default(uuid(7)) @db.Uuid
   projectId      String     @map("project_id") @db.Uuid
   /// One uploaded file = one requirement (ADR-0020).
-  uploadedFileId String?    @unique @map("uploaded_file_id") @db.Uuid
+  uploadedFileId String?    @map("uploaded_file_id") @db.Uuid
   title          String     @db.VarChar(300)
   content        String
   contentHash    String     @map("content_hash") @db.Char(64)
@@ -204,10 +209,14 @@ model Requirement {
   updatedAt      DateTime   @updatedAt @map("updated_at")
 
   project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  uploadedFile UploadedFile?     @relation(fields: [uploadedFileId], references: [id], onDelete: SetNull)
+  /// NoAction: a file row cannot be deleted while a requirement uses it (retention only
+  /// soft-deletes, ADR-0022); project deletes cascade to both.
+  uploadedFile UploadedFile?     @relation(fields: [uploadedFileId, projectId], references: [id, projectId], onDelete: NoAction)
   items        RequirementItem[]
   generations  Generation[]
 
+  /// One uploaded file = one requirement (ADR-0020); also the composite FK's source.
+  @@unique([uploadedFileId, projectId])
   @@index([projectId, createdAt])
   @@map("requirements")
 }

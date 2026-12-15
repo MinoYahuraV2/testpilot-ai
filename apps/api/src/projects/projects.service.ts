@@ -109,22 +109,24 @@ export class ProjectsService {
   }
 
   async update(sessionId: string, projectId: string, input: UpdateInput): Promise<Project> {
-    await this.access.assertProject(sessionId, projectId);
-    await this.prisma.project.update({
-      where: { id: projectId },
-      data: {
-        ...(input.name === undefined ? {} : { name: input.name }),
-        ...(input.description === undefined ? {} : { description: input.description }),
-        ...(input.outputLanguage === undefined ? {} : { outputLanguage: input.outputLanguage }),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await this.access.lockProject(tx, sessionId, projectId);
+      await tx.project.update({
+        where: { id: projectId },
+        data: {
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.description === undefined ? {} : { description: input.description }),
+          ...(input.outputLanguage === undefined ? {} : { outputLanguage: input.outputLanguage }),
+        },
+      });
     });
     return this.load(sessionId, projectId);
   }
 
   /** Hard delete (ADR-0020): rows cascade in the database, then stored files are removed. */
   async remove(sessionId: string, projectId: string): Promise<void> {
-    await this.access.assertProject(sessionId, projectId);
     const storageKeys = await this.prisma.$transaction(async (tx) => {
+      await this.access.lockProject(tx, sessionId, projectId);
       const files = await tx.uploadedFile.findMany({
         where: { projectId, deletedAt: null },
         select: { storageKey: true },
@@ -144,7 +146,6 @@ export class ProjectsService {
     await this.access.assertProject(sessionId, projectId);
     const link = await this.prisma.projectAccessToken.findFirst({
       where: { projectId, revokedAt: null },
-      orderBy: { createdAt: 'desc' },
       select: { createdAt: true, lastUsedAt: true },
     });
     return {
@@ -155,28 +156,32 @@ export class ProjectsService {
 
   /**
    * Issues a new link and revokes the old one, including every session that joined
-   * through it (ADR-0016). The requesting session keeps its access.
+   * through it (ADR-0016). The requesting session keeps its access. Serialized per project
+   * by the project row lock, which exchange and every mutation also take; the partial
+   * unique index guarantees one active link even if that ever fails.
    */
   async reissueLink(sessionId: string, projectId: string): Promise<AccessLink> {
-    await this.access.assertProject(sessionId, projectId);
     const token = generateToken();
     const issuedAt = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.projectAccessToken.create({
-        data: { projectId, tokenHash: this.hash(token) },
-        select: { id: true, createdAt: true },
-      });
+      await this.access.lockProject(tx, sessionId, projectId);
       const old = await tx.projectAccessToken.findMany({
-        where: { projectId, revokedAt: null, id: { not: created.id } },
+        where: { projectId, revokedAt: null },
         select: { id: true },
       });
       const oldIds = old.map((row) => row.id);
       if (oldIds.length > 0) {
-        await this.keepRequesterAccess(tx, sessionId, projectId, oldIds, created.id);
-        await tx.projectSessionAccess.deleteMany({ where: { accessTokenId: { in: oldIds } } });
         await tx.projectAccessToken.updateMany({
           where: { id: { in: oldIds } },
           data: { revokedAt: new Date() },
         });
+      }
+      const created = await tx.projectAccessToken.create({
+        data: { projectId, tokenHash: this.hash(token) },
+        select: { id: true, createdAt: true },
+      });
+      if (oldIds.length > 0) {
+        await this.keepRequesterAccess(tx, sessionId, projectId, oldIds, created.id);
+        await tx.projectSessionAccess.deleteMany({ where: { accessTokenId: { in: oldIds } } });
       }
       return created.createdAt;
     });
@@ -197,33 +202,44 @@ export class ProjectsService {
     });
   }
 
-  /** Attaches the project to the session. Every failure is the same 404. */
+  /**
+   * Attaches the project to the session. Every failure is the same 404. The token is
+   * re-validated after taking the project lock, so a link revoked by a concurrent
+   * re-issue can never grant access (review finding H1).
+   */
   async exchange(sessionId: string, token: string): Promise<{ projectId: string }> {
-    const now = new Date();
-    const link = await this.prisma.projectAccessToken.findUnique({
-      where: { tokenHash: this.hash(token) },
-      select: { id: true, projectId: true, revokedAt: true, expiresAt: true },
+    const invalid = () =>
+      new AppError(404, 'NOT_FOUND', 'This link is invalid or has been replaced');
+    const tokenHash = this.hash(token);
+    const candidate = await this.prisma.projectAccessToken.findUnique({
+      where: { tokenHash },
+      select: { projectId: true },
     });
-    if (!link || link.revokedAt || (link.expiresAt && link.expiresAt <= now)) {
-      throw new AppError(404, 'NOT_FOUND', 'This link is invalid or has been replaced');
-    }
+    if (!candidate) throw invalid();
+    const projectId = candidate.projectId;
+
     await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM projects WHERE id = ${projectId}::uuid FOR UPDATE`;
+      if (locked.length === 0) throw invalid();
+      const link = await tx.projectAccessToken.findUnique({
+        where: { tokenHash },
+        select: { id: true, revokedAt: true, expiresAt: true },
+      });
+      if (!link || link.revokedAt || (link.expiresAt && link.expiresAt <= now)) throw invalid();
+
       const existing = await tx.projectSessionAccess.findUnique({
-        where: { sessionId_projectId: { sessionId, projectId: link.projectId } },
+        where: { sessionId_projectId: { sessionId, projectId } },
         select: { grantedVia: true },
       });
       if (!existing) {
         await tx.projectSessionAccess.create({
-          data: {
-            sessionId,
-            projectId: link.projectId,
-            grantedVia: 'ACCESS_LINK',
-            accessTokenId: link.id,
-          },
+          data: { sessionId, projectId, grantedVia: 'ACCESS_LINK', accessTokenId: link.id },
         });
       } else {
         await tx.projectSessionAccess.update({
-          where: { sessionId_projectId: { sessionId, projectId: link.projectId } },
+          where: { sessionId_projectId: { sessionId, projectId } },
           data: {
             lastAccessedAt: now,
             ...(existing.grantedVia === 'ACCESS_LINK' ? { accessTokenId: link.id } : {}),
@@ -232,9 +248,8 @@ export class ProjectsService {
       }
       await tx.projectAccessToken.update({ where: { id: link.id }, data: { lastUsedAt: now } });
     });
-    return { projectId: link.projectId };
+    return { projectId };
   }
-
   // ------------------------------------------------------------------ helpers
 
   private async load(sessionId: string, projectId: string): Promise<Project> {
