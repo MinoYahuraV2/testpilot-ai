@@ -1,4 +1,4 @@
-import { mkdtemp, rm, utimes } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -46,5 +46,32 @@ describe('LocalStorageProvider', () => {
     for await (const file of storage.list('projects')) {
       expect(Math.abs(file.modifiedAt.getTime() - old.getTime())).toBeLessThan(2000);
     }
+  });
+
+  it('removes the temp file when the final rename fails (L1)', async () => {
+    const key = 'projects/p/uploads/blocked';
+    // A non-empty directory where the file should go makes the rename fail.
+    await mkdir(join(dir, 'projects', 'p', 'uploads', 'blocked', 'inner'), { recursive: true });
+    await expect(storage.put(key, Buffer.from('data'))).rejects.toThrow();
+    const left = await readdir(join(dir, 'projects', 'p', 'uploads'));
+    expect(left.filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('sweeps only incomplete writes older than the cutoff, and never lists them (L1)', async () => {
+    await storage.put('projects/p/uploads/done', Buffer.from('x'));
+    const uploads = join(dir, 'projects', 'p', 'uploads');
+    const stale = join(uploads, 'a.1111.tmp');
+    const fresh = join(uploads, 'b.2222.tmp');
+    await writeFile(stale, 'partial');
+    await writeFile(fresh, 'in progress');
+    const old = new Date(Date.now() - 2 * 3_600_000);
+    await utimes(stale, old, old);
+
+    const listed = [];
+    for await (const file of storage.list('projects')) listed.push(file.key);
+    expect(listed).toEqual(['projects/p/uploads/done']);
+
+    expect(await storage.sweepIncomplete(new Date(Date.now() - 3_600_000))).toBe(1);
+    expect((await readdir(uploads)).sort()).toEqual(['b.2222.tmp', 'done']);
   });
 });

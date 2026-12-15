@@ -16,7 +16,11 @@ export interface StorageProvider {
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   list(prefix: string): AsyncIterable<{ key: string; modifiedAt: Date }>;
+  /** Removes incomplete writes started before efore (cleanup job). Returns the count. */
+  sweepIncomplete(before: Date): Promise<number>;
 }
+
+const TMP_SUFFIX = '.tmp';
 
 const KEY = /^[a-z0-9][a-z0-9/_-]*$/;
 
@@ -49,10 +53,46 @@ export class LocalStorageProvider implements StorageProvider {
   async put(key: string, data: Buffer): Promise<void> {
     const path = this.pathFor(key);
     await mkdir(dirname(path), { recursive: true });
-    // Write to a temp file and rename, so readers never see a partial file.
-    const tmp = `${path}.${randomUUID()}.tmp`;
-    await writeFile(tmp, data, { flag: 'wx' });
-    await rename(tmp, path);
+    // Write to a temp file and rename, so readers never see a partial file. A failed
+    // write or rename removes the temp file (review L1); a crash can still leave one,
+    // which sweepIncomplete() removes later.
+    const tmp = `${path}.${randomUUID()}${TMP_SUFFIX}`;
+    try {
+      await writeFile(tmp, data, { flag: 'wx' });
+      await rename(tmp, path);
+    } catch (error) {
+      await rm(tmp, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async sweepIncomplete(before: Date): Promise<number> {
+    let removed = 0;
+    const walk = async (dir: string): Promise<void> => {
+      let entries;
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          await walk(path);
+        } else if (entry.isFile() && entry.name.endsWith(TMP_SUFFIX)) {
+          try {
+            if ((await stat(path)).mtime < before) {
+              await rm(path, { force: true });
+              removed++;
+            }
+          } catch {
+            // vanished meanwhile (finished or removed by another sweep)
+          }
+        }
+      }
+    };
+    await walk(this.root);
+    return removed;
   }
 
   async get(key: string): Promise<Buffer> {
@@ -88,7 +128,7 @@ export class LocalStorageProvider implements StorageProvider {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) {
           yield* walk(path, root);
-        } else if (entry.isFile() && !entry.name.endsWith('.tmp')) {
+        } else if (entry.isFile() && !entry.name.endsWith(TMP_SUFFIX)) {
           const key = relative(root, path).split(sep).join('/');
           yield { key, modifiedAt: (await stat(path)).mtime };
         }

@@ -85,3 +85,14 @@ def test_normalize_endpoint(client: TestClient) -> None:
     response = client.post("/normalize", json={"texts": ["\u0e19\u0e4d\u0e49\u0e32  x\r\n", ""]})
     assert response.status_code == 200
     assert response.json() == {"texts": ["\u0e19\u0e49\u0e33 x", ""]}
+
+
+def test_normalize_accepts_the_largest_batch_the_api_sends(client: TestClient) -> None:
+    """S7-03: 1 content + 2 texts per item for 1,000 items = 2,001 texts."""
+    from ai_engine.main import NORMALIZE_MAX_TEXTS
+
+    assert NORMALIZE_MAX_TEXTS == 2001
+    ok = client.post("/normalize", json={"texts": ["x"] * 2001})
+    assert ok.status_code == 200
+    assert len(ok.json()["texts"]) == 2001
+    assert client.post("/normalize", json={"texts": ["x"] * 2002}).status_code == 422

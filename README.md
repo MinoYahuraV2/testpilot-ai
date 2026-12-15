@@ -44,17 +44,17 @@ docker compose --profile app up -d --build --wait
 
 ## Commands
 
-| Command                                       | What it does                                                 |
-| --------------------------------------------- | ------------------------------------------------------------ |
-| `pnpm lint` / `pnpm typecheck` / `pnpm build` | All workspace packages                                       |
-| `pnpm format` / `pnpm format:check`           | Prettier                                                     |
-| `pnpm db:validate`                            | Validate `prisma/schema.prisma`                              |
-| `pnpm db:migrate`                             | Create/apply a migration in development                      |
-| `pnpm db:deploy`                              | Apply migrations                                             |
-| `pnpm --filter @testpilot/api test`           | API unit tests (no infra needed)                             |
-| `pnpm --filter @testpilot/api test:e2e`       | API HTTP tests (needs `pnpm infra:up`)                       |
-| `pnpm --filter @testpilot/api test:db`        | Schema integration tests on a throwaway `<db>_test` database |
-| `uv run ruff check .`, `uv run pytest`        | AI engine checks (in `services/ai-engine`)                   |
+| Command                                       | What it does                                                                                                                                                                                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm lint` / `pnpm typecheck` / `pnpm build` | All workspace packages                                                                                                                                                                                                                                             |
+| `pnpm format` / `pnpm format:check`           | Prettier                                                                                                                                                                                                                                                           |
+| `pnpm db:validate`                            | Validate `prisma/schema.prisma`                                                                                                                                                                                                                                    |
+| `pnpm db:migrate`                             | Create/apply a migration in development                                                                                                                                                                                                                            |
+| `pnpm db:deploy`                              | Apply migrations                                                                                                                                                                                                                                                   |
+| `pnpm --filter @testpilot/api test`           | API unit tests (no infra needed)                                                                                                                                                                                                                                   |
+| `pnpm --filter @testpilot/api test:e2e`       | API HTTP tests. Needs `pnpm infra:up` **and the AI engine running** at `AI_ENGINE_URL` (default `http://localhost:8000`): `cd services/ai-engine; uv run uvicorn ai_engine.main:app --port 8000`. PDF tests also need Poppler (see `services/ai-engine/README.md`) |
+| `pnpm --filter @testpilot/api test:db`        | Schema integration tests on a throwaway `<db>_test` database                                                                                                                                                                                                       |
+| `uv run ruff check .`, `uv run pytest`        | AI engine checks (in `services/ai-engine`)                                                                                                                                                                                                                         |
 
 ## Repository layout
 

@@ -45,10 +45,12 @@ export function assertContentMatches(kind: FileKind, data: Buffer): void {
   }
 }
 
-/** Keeps only a safe display name: no path, no control characters, at most 255 chars. */
-export function safeFileName(name: string): string {
-  const base = name.split(/[\\/]/).pop() ?? 'file';
-  const clean = Array.from(base)
+const MAX_NAME = 255;
+
+/** The file name without any client path and without control characters (not shortened). */
+export function baseFileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? '';
+  return Array.from(base)
     .filter((ch) => {
       const code = ch.codePointAt(0) ?? 0;
       return code >= 0x20 && code !== 0x7f;
@@ -56,7 +58,19 @@ export function safeFileName(name: string): string {
     .join('')
     .normalize('NFC')
     .trim();
-  return Array.from(clean || 'file')
-    .slice(0, 255)
-    .join('');
+}
+
+/**
+ * Safe display name of at most 255 characters. Long names are shortened before the
+ * extension, so the stored name keeps the extension that was checked (review S7-10).
+ */
+export function safeFileName(name: string): string {
+  const clean = baseFileName(name) || 'file';
+  const chars = Array.from(clean);
+  if (chars.length <= MAX_NAME) return clean;
+  const dot = clean.lastIndexOf('.');
+  const ext = dot > 0 ? Array.from(clean.slice(dot)) : [];
+  if (ext.length === 0 || ext.length > 16) return chars.slice(0, MAX_NAME).join('');
+  const stem = Array.from(clean.slice(0, dot)).slice(0, MAX_NAME - ext.length);
+  return [...stem, ...ext].join('');
 }

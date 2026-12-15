@@ -3,8 +3,10 @@
   pages_50.pdf    50 pages with text (accepted)
   pages_51.pdf    51 pages (rejected: TOO_MANY_PAGES)
   encrypted.pdf   needs a user password (rejected: ENCRYPTED_FILE)
+  owner_only.pdf  owner password only, opens without one (accepted, ADR-0024)
   scanned.pdf     one page without a text layer (rejected: NO_EXTRACTABLE_TEXT)
-  zip_bomb.docx   valid DOCX plus a part that inflates to 101 MB (rejected: FILE_TOO_LARGE)
+  zip_bomb.docx   valid DOCX plus a part that inflates to 101 MB
+                  (rejected: ARCHIVE_EXPANSION_TOO_LARGE)
 
 Usage (from services/ai-engine):  uv run python tests/fixtures/_tools/make_limit_fixtures.py
 """
@@ -30,6 +32,12 @@ def pages(count: int, path: Path) -> None:
     writer.write(path)
 
 
+def owner_only() -> None:
+    writer = PdfWriter(clone_from=SOURCE)
+    writer.encrypt(user_password="", owner_password="fixture-owner")  # noqa: S106
+    writer.write(OUT / "owner_only.pdf")
+
+
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     pages(50, OUT / "pages_50.pdf")
@@ -38,6 +46,7 @@ def main() -> None:
     writer = PdfWriter(clone_from=SOURCE)
     writer.encrypt(user_password="fixture-user", owner_password="fixture-owner")  # noqa: S106
     writer.write(OUT / "encrypted.pdf")
+    owner_only()
 
     blank = PdfWriter()
     blank.add_blank_page(width=595, height=842)

@@ -52,22 +52,27 @@ schemas in `packages/api-contract`, shared with the web app.
 
 Upload and requirement error codes:
 
-| Status | Code                    | When                                                                                |
-| ------ | ----------------------- | ----------------------------------------------------------------------------------- |
-| 400    | `FILE_REQUIRED`         | No file in the `file` field                                                         |
-| 400    | `UNKNOWN_ITEM_CODE`     | PATCH sends a code that is not a live item of the requirement                       |
-| 409    | `UPLOAD_ALREADY_USED`   | The upload already belongs to a requirement                                         |
-| 409    | `REQUIREMENT_LOCKED`    | PATCH/DELETE while a generation is PENDING or PROCESSING                            |
-| 413    | `FILE_TOO_LARGE`        | File over 10,485,760 bytes, or DOCX over 100 MB uncompressed                        |
-| 413    | `TEXT_TOO_LONG`         | Over 50,000 (manual) or 200,000 (uploaded) characters; `details: { limit, actual }` |
-| 415    | `UNSUPPORTED_FILE_TYPE` | Extension not PDF/DOCX/TXT, or content does not match it                            |
-| 422    | `TOO_MANY_PAGES`        | PDF over 50 pages; `details: { pageCount, limit }`                                  |
-| 422    | `ENCRYPTED_FILE`        | Password-protected PDF                                                              |
-| 422    | `NO_EXTRACTABLE_TEXT`   | Scanned PDF or no text                                                              |
-| 422    | `CORRUPT_FILE`          | Damaged file                                                                        |
-| 422    | `UNSUPPORTED_ENCODING`  | TXT not UTF-8, UTF-16 with BOM or TIS-620                                           |
-| 503    | `AI_ENGINE_UNAVAILABLE` | The AI engine is down or timed out                                                  |
+| Status | Code                          | When                                                                                                                                                                                   |
+| ------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `FILE_REQUIRED`               | No file in the `file` field                                                                                                                                                            |
+| 400    | `UNKNOWN_ITEM_CODE`           | PATCH sends a code that is not a live item of the requirement                                                                                                                          |
+| 409    | `UPLOAD_ALREADY_USED`         | The upload already belongs to a requirement                                                                                                                                            |
+| 409    | `REQUIREMENT_LOCKED`          | PATCH/DELETE while a generation is PENDING or PROCESSING                                                                                                                               |
+| 413    | `FILE_TOO_LARGE`              | File over 10,485,760 bytes (or a PDF with more text than the extractor output cap)                                                                                                     |
+| 413    | `ARCHIVE_EXPANSION_TOO_LARGE` | DOCX that expands to more than 100 MB uncompressed (zip bomb, ADR-0025)                                                                                                                |
+| 413    | `TEXT_TOO_LONG`               | Requirement text, or the combined text of its items, over 50,000 (manual) or 200,000 (uploaded) characters; `details: { limit, actual, field? }`, `field: "items"` for the item budget |
+| 415    | `UNSUPPORTED_FILE_TYPE`       | Extension not PDF/DOCX/TXT, or content does not match it                                                                                                                               |
+| 422    | `TOO_MANY_PAGES`              | PDF over 50 pages; `details: { pageCount, limit }`                                                                                                                                     |
+| 422    | `ENCRYPTED_FILE`              | PDF that needs a password to open (owner-password-only PDFs are accepted, ADR-0024)                                                                                                    |
+| 422    | `NO_EXTRACTABLE_TEXT`         | Scanned PDF or no text                                                                                                                                                                 |
+| 422    | `CORRUPT_FILE`                | Damaged file                                                                                                                                                                           |
+| 422    | `UNSUPPORTED_ENCODING`        | TXT not UTF-8, UTF-16 with BOM or TIS-620                                                                                                                                              |
+| 503    | `AI_ENGINE_UNAVAILABLE`       | The AI engine is down or timed out                                                                                                                                                     |
 
+Items: at most 1,000 per requirement (storage limit). A generation covers at most 200 items;
+that limit is applied in Phase 4 when a generation starts.
+
+Every endpoint except `/api/health` can return `429 RATE_LIMITED` (documented in Swagger).
 Rate limits per session: 60 previews and 20 uploads per hour, 5 link exchanges per minute,
 300 requests per minute overall.
 

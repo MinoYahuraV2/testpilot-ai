@@ -1,3 +1,4 @@
+import { ApiRateLimited } from '../rate-limit/rate-limit.guard.js';
 import { Controller, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type SessionResponse, sessionResponseSchema } from '@testpilot/api-contract';
@@ -8,6 +9,7 @@ import { SessionService } from './session.service.js';
 
 @ApiTags('session')
 @Controller('session')
+@ApiRateLimited()
 export class SessionController {
   constructor(@Inject(SessionService) private readonly sessions: SessionService) {}
 

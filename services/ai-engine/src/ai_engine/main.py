@@ -122,8 +122,14 @@ def split(
     return result
 
 
+#: The API sends one requirement content plus content and heading per item, and allows
+#: at most 1,000 items per requirement (packages/api-contract MAX_ITEMS_PER_REQUIREMENT).
+MAX_ITEMS_PER_REQUIREMENT = 1000
+NORMALIZE_MAX_TEXTS = 1 + 2 * MAX_ITEMS_PER_REQUIREMENT
+
+
 class NormalizeRequest(BaseModel):
-    texts: list[str] = Field(max_length=2000)
+    texts: list[str] = Field(max_length=NORMALIZE_MAX_TEXTS)
 
 
 class NormalizeResponse(BaseModel):
@@ -140,7 +146,7 @@ def normalize(
     body: NormalizeRequest, settings: Annotated[Settings, Depends(get_settings)]
 ) -> NormalizeResponse:
     """Applies the same clean-up as /split to edited text and items before they are saved."""
-    if sum(len(text) for text in body.texts) > settings.split_max_chars * 2:
+    if sum(len(text) for text in body.texts) > settings.normalize_max_chars:
         raise ExtractionError("FILE_TOO_LARGE", "Text is too long")
     return NormalizeResponse(texts=[normalize_text(text) for text in body.texts])
 

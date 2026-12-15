@@ -15,6 +15,7 @@ import {
 import type { z } from 'zod';
 import { AiEngineClient, type EngineItem } from '../ai-engine/ai-engine.client.js';
 import { AppError } from '../common/app-error.js';
+import { isUniqueViolationOn } from '../common/prisma-errors.js';
 import type { Env } from '../config/env.js';
 import { Prisma, type SourceType } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -27,6 +28,7 @@ import {
   kindFromName,
   MIME_TYPES,
   SOURCE_TYPES,
+  baseFileName,
   safeFileName,
 } from './file-type.js';
 
@@ -35,6 +37,8 @@ type UpdateInput = z.output<typeof updateRequirementSchema>;
 type Tx = Prisma.TransactionClient;
 
 const DAY = 86_400_000;
+/** One upload = one requirement (ADR-0020); see the review-fixes migration. */
+export const UPLOAD_UNIQUE_INDEX = 'requirements_uploaded_file_id_project_id_key';
 const ACTIVE_GENERATION = ['PENDING', 'PROCESSING'] as const;
 
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
@@ -90,8 +94,9 @@ export class RequirementsService {
   ): Promise<UploadResponse> {
     await this.access.assertProject(sessionId, projectId);
     if (!file) throw new AppError(400, 'FILE_REQUIRED', 'Choose a PDF, DOCX or TXT file to upload');
+    // Type from the full original name; only the display name is shortened (S7-10).
+    const kind = kindFromName(baseFileName(file.originalname));
     const fileName = safeFileName(file.originalname);
-    const kind = kindFromName(fileName);
     assertContentMatches(kind, file.buffer);
 
     const extracted = await this.engine.extract(
@@ -147,25 +152,27 @@ export class RequirementsService {
   // ------------------------------------------------------------------ CRUD
 
   async list(sessionId: string, projectId: string): Promise<RequirementSummary[]> {
-    await this.access.assertProject(sessionId, projectId);
+    // Session membership is part of the read itself (S7-06). An empty result is told
+    // apart from "no access" afterwards, so the 404 stays identical to a missing project.
     const rows = await this.prisma.requirement.findMany({
-      where: { projectId },
+      where: { projectId, project: { sessionAccess: { some: { sessionId } } } },
       orderBy: { createdAt: 'desc' },
       select: summarySelect,
     });
+    if (rows.length === 0) await this.access.assertProject(sessionId, projectId);
     const lengths = await this.lengths(rows.map((row) => row.id));
     return rows.map((row) => toSummary(row, lengths.get(row.id) ?? 0));
   }
 
   async get(sessionId: string, requirementId: string): Promise<Requirement> {
-    await this.access.assertRequirement(sessionId, requirementId);
-    return this.load(requirementId);
+    return this.load(requirementId, sessionId);
   }
 
   async create(sessionId: string, projectId: string, input: CreateInput): Promise<Requirement> {
     await this.access.assertProject(sessionId, projectId);
     const { content, items } = await this.normalizeInput(input.content, input.items);
     this.assertLength(charCount(content), input.sourceType);
+    this.assertItemsBudget(items, input.sourceType);
 
     const id = await this.prisma
       .$transaction(async (tx) => {
@@ -198,7 +205,8 @@ export class RequirementsService {
       })
       .catch((error: unknown) => {
         // Two requests saving the same upload at once: the unique index decides.
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        // Only that unique index means "upload already used" (S7-09).
+        if (isUniqueViolationOn(error, UPLOAD_UNIQUE_INDEX)) {
           throw new AppError(
             409,
             'UPLOAD_ALREADY_USED',
@@ -212,7 +220,11 @@ export class RequirementsService {
 
   async update(sessionId: string, requirementId: string, input: UpdateInput): Promise<Requirement> {
     const projectId = await this.access.assertRequirement(sessionId, requirementId);
-    const normalized = await this.normalizeInput(input.content, input.items);
+    // Title-only edits need no text processing and work while the AI engine is down (S7-05).
+    const normalized =
+      input.content !== undefined || input.items !== undefined
+        ? await this.normalizeInput(input.content, input.items)
+        : { content: '', items: [] };
 
     await this.prisma.$transaction(async (tx) => {
       if ((await this.access.lockRequirement(tx, sessionId, requirementId)) !== projectId) {
@@ -226,8 +238,10 @@ export class RequirementsService {
         data.content = normalized.content;
         data.contentHash = sha256(normalized.content);
       }
-      if (input.items)
+      if (input.items) {
+        this.assertItemsBudget(normalized.items, current.sourceType);
         await this.replaceItems(tx, projectId, requirementId, input.items, normalized.items);
+      }
       // Always bump updated_at so clients see the change, even for item-only edits.
       await tx.requirement.update({
         where: { id: requirementId },
@@ -259,10 +273,7 @@ export class RequirementsService {
   // ------------------------------------------------------------------ helpers
 
   private assertLength(count: number, sourceType: SourceType): void {
-    const limit =
-      sourceType === 'MANUAL'
-        ? this.config.get('LIMIT_MANUAL_TEXT_MAX_CHARS', { infer: true })
-        : this.config.get('LIMIT_UPLOAD_TEXT_MAX_CHARS', { infer: true });
+    const limit = this.textLimit(sourceType);
     if (count > limit) {
       throw new AppError(
         413,
@@ -271,6 +282,29 @@ export class RequirementsService {
         { limit, actual: count },
       );
     }
+  }
+
+  /**
+   * The items are what generation reads, so their combined text has the same budget as
+   * the requirement text: 50,000 characters for manual, 200,000 for uploads (S7-02).
+   */
+  private assertItemsBudget(items: { content: string }[], sourceType: SourceType): void {
+    const total = items.reduce((sum, item) => sum + charCount(item.content), 0);
+    const limit = this.textLimit(sourceType);
+    if (total > limit) {
+      throw new AppError(
+        413,
+        'TEXT_TOO_LONG',
+        `The items have ${total.toLocaleString('en-US')} characters in total; the limit is ${limit.toLocaleString('en-US')}`,
+        { limit, actual: total, field: 'items' },
+      );
+    }
+  }
+
+  private textLimit(sourceType: SourceType): number {
+    return sourceType === 'MANUAL'
+      ? this.config.get('LIMIT_MANUAL_TEXT_MAX_CHARS', { infer: true })
+      : this.config.get('LIMIT_UPLOAD_TEXT_MAX_CHARS', { infer: true });
   }
 
   private warnings(items: PreviewItem[], count: number): PreviewResponse['warnings'] {
@@ -452,9 +486,16 @@ export class RequirementsService {
     return new Map(rows.map((row) => [row.id, row.n]));
   }
 
-  private async load(requirementId: string): Promise<Requirement> {
-    const row = await this.prisma.requirement.findUniqueOrThrow({
-      where: { id: requirementId },
+  /**
+   * Loads a requirement. With a session id, membership is part of the same query
+   * (S7-06): foreign and missing requirements both give 404.
+   */
+  private async load(requirementId: string, sessionId?: string): Promise<Requirement> {
+    const row = await this.prisma.requirement.findFirst({
+      where: {
+        id: requirementId,
+        ...(sessionId ? { project: { sessionAccess: { some: { sessionId } } } } : {}),
+      },
       select: {
         ...summarySelect,
         content: true,
@@ -471,6 +512,7 @@ export class RequirementsService {
         },
       },
     });
+    if (!row) throw AppError.notFound('Requirement');
     return {
       ...toSummary(row, charCount(row.content)),
       content: row.content,

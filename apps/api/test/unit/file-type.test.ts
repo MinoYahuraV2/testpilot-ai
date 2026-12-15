@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertContentMatches,
+  baseFileName,
   kindFromName,
   safeFileName,
 } from '../../src/requirements/file-type.js';
@@ -32,6 +33,15 @@ describe('file type checks', () => {
     expect(safeFileName('a\u0000b\u001fc.txt')).toBe('abc.txt');
     expect(Array.from(safeFileName(`${'ก'.repeat(300)}.txt`))).toHaveLength(255);
     expect(safeFileName('')).toBe('file');
+  });
+
+  it('shortens long names before the extension (S7-10)', () => {
+    const name = safeFileName(`${'ก'.repeat(300)}.pdf`);
+    expect(Array.from(name)).toHaveLength(255);
+    expect(name.endsWith('.pdf')).toBe(true);
+    expect(safeFileName(`${'a'.repeat(300)}`)).toHaveLength(255); // no extension
+    expect(baseFileName(`C:\\x\\${'a'.repeat(251)}.pdf.exe`)).toMatch(/\.exe$/);
+    expect(() => kindFromName(baseFileName(`${'a'.repeat(251)}.pdf.exe`))).toThrow();
   });
 });
 

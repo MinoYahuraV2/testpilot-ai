@@ -89,3 +89,43 @@ def test_idempotent_on_random_thai_mark_sequences() -> None:
         sample = "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 12)))
         once = normalize_text(sample)
         assert normalize_text(once) == once, repr(sample)
+
+
+def test_long_mark_runs_are_canonical_in_one_pass() -> None:
+    # Reproduction from the second review (M7, at 80542e3): 8 repair passes were not enough.
+    raw = "\u0e01\u0e48" + "\u0e34\u0e35" * 5
+    once = normalize_text(raw)
+    assert once == "\u0e01\u0e34\u0e35\u0e48"  # vowels first, duplicates dropped, tone last
+    assert normalize_text(once) == once
+
+
+def test_sara_am_with_tone_marks_in_any_order() -> None:
+    for raw in [
+        "\u0e19\u0e4d\u0e49\u0e32",
+        "\u0e19\u0e49\u0e4d\u0e32",
+        "\u0e19\u0e4d\u0e49\u0e49\u0e4d\u0e32",
+    ]:
+        assert normalize_text(raw) == "น้ำ", repr(raw)
+
+
+def test_idempotent_on_long_random_mark_runs() -> None:
+    """Property test: long runs of only combining marks (up to 60), with sara aa, PUA glyphs
+    and invisible characters mixed in. Checked with fix_thai alone and the full pipeline."""
+    import random
+    import unicodedata as ud
+
+    from ai_engine.text.normalize import fix_thai
+
+    marks = [chr(c) for c in (0x0E31, *range(0x0E34, 0x0E3B), *range(0x0E47, 0x0E4F))]
+    extras = ["\u0e32", "\u0e33", "\uf70a", "\uf701", "\u200b", "\u0e01", " "]
+    rng = random.Random(42)  # noqa: S311 - fixed seed for a reproducible test
+    for _ in range(20_000):
+        length = rng.randint(1, 60)
+        sample = "\u0e01" + "".join(
+            rng.choice(marks) if rng.random() < 0.85 else rng.choice(extras) for _ in range(length)
+        )
+        once = normalize_text(sample)
+        assert normalize_text(once) == once, repr(sample)
+        assert ud.is_normalized("NFC", once), repr(sample)
+        fixed = fix_thai(sample)
+        assert fix_thai(fixed) == fixed, repr(sample)

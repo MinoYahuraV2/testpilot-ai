@@ -17,6 +17,7 @@ export interface CleanupReport {
   expiredExports: number;
   expiredSessions: number;
   orphanFiles: number;
+  staleTempFiles: number;
 }
 
 /**
@@ -26,6 +27,7 @@ export interface CleanupReport {
  * 3. export files past expires_at (7 days): bytes deleted
  * 4. sessions expired or revoked more than 30 days ago: deleted (access rows cascade)
  * 5. stored files with no database row (e.g. a failed delete): deleted
+ * 6. incomplete writes (temp files) older than 1 h, e.g. after a crash: deleted
  */
 @Injectable()
 export class CleanupService {
@@ -44,6 +46,7 @@ export class CleanupService {
       expiredExports: await this.expiredExports(now),
       expiredSessions: await this.expiredSessions(now),
       orphanFiles: await this.orphanFiles(now),
+      staleTempFiles: await this.storage.sweepIncomplete(new Date(now.getTime() - ORPHAN_GRACE_MS)),
     };
     this.logger.log(`Cleanup finished ${JSON.stringify(report)}`);
     return report;

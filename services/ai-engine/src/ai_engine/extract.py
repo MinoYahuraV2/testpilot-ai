@@ -46,6 +46,7 @@ WRAP_MIN_PARAGRAPH_GAP = 0.3
 ErrorCode = Literal[
     "UNSUPPORTED_FILE_TYPE",
     "FILE_TOO_LARGE",
+    "ARCHIVE_EXPANSION_TOO_LARGE",
     "TOO_MANY_PAGES",
     "ENCRYPTED_FILE",
     "NO_EXTRACTABLE_TEXT",
@@ -56,6 +57,7 @@ ErrorCode = Literal[
 _STATUS: dict[str, int] = {
     "UNSUPPORTED_FILE_TYPE": 415,
     "FILE_TOO_LARGE": 413,
+    "ARCHIVE_EXPANSION_TOO_LARGE": 413,
 }
 
 
@@ -301,7 +303,7 @@ def _check_zip(data: bytes, settings: Settings) -> None:
         total = sum(entry.file_size for entry in entries)
         if total > settings.docx_max_uncompressed_bytes:
             raise ExtractionError(
-                "FILE_TOO_LARGE",
+                "ARCHIVE_EXPANSION_TOO_LARGE",
                 "The DOCX file expands to more data than allowed",
                 {"uncompressedBytes": total, "limit": settings.docx_max_uncompressed_bytes},
             )
