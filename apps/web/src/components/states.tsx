@@ -1,16 +1,26 @@
 import { CircleAlert, Inbox, LoaderCircle } from 'lucide-react';
-import { ApiError } from '@/lib/api-client';
+import { ApiError, NetworkError } from '@/lib/api-client';
+import { th } from '@/lib/th';
 import { Button } from '@/components/ui/button';
 
-export function LoadingState({ label = 'Loading…' }: { label?: string }) {
+export function LoadingState({ label = th.loading }: { label?: string }) {
   return (
-    <div role="status" className="flex items-center gap-3 py-6 text-sm text-muted-foreground">
+    <div
+      role="status"
+      className="flex items-center gap-3 px-5 py-7 text-sm text-muted-foreground sm:px-7"
+    >
       <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
       {label}
     </div>
   );
 }
-export function EmptyState({ title, description }: { title: string; description?: string }) {
+export function EmptyState({
+  title = th.empty,
+  description,
+}: {
+  title?: string;
+  description?: string;
+}) {
   return (
     <div className="rounded-xl border border-dashed p-8 text-center">
       <Inbox aria-hidden className="mx-auto mb-3 size-6 text-muted-foreground" />
@@ -19,20 +29,30 @@ export function EmptyState({ title, description }: { title: string; description?
     </div>
   );
 }
+export function errorMessage(error: Error) {
+  if (error instanceof NetworkError) return th.offline;
+  if (error instanceof ApiError) {
+    if (error.gatewayFailure) return th.offline;
+    if (Object.hasOwn(th.errors, error.problem.code)) return th.errors[error.problem.code];
+    if (error.status >= 500) return th.errors.INTERNAL_ERROR;
+  }
+  return th.unexpected;
+}
 export function ErrorState({ error, retry }: { error: Error; retry?: () => void }) {
   const id = error instanceof ApiError && error.status >= 500 && error.problem.requestId;
   return (
-    <div
-      role="alert"
-      className="flex items-start gap-3 rounded-xl border border-destructive/25 bg-destructive/5 p-4 text-sm"
-    >
-      <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+    <div role="alert" className="flex items-start gap-3 px-5 py-6 sm:px-7">
+      <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-red-600" />
       <div>
-        <p>{error.message}</p>
-        {id && <p className="mt-1 break-all font-mono text-xs">Request ID: {id}</p>}
+        <p className="leading-7">{errorMessage(error)}</p>
+        {id && (
+          <p className="mt-1 break-all text-xs text-slate-600">
+            {th.reference} <span className="font-mono">{id}</span>
+          </p>
+        )}
         {retry && (
-          <Button className="mt-3" variant="outline" size="sm" onClick={retry}>
-            Try again
+          <Button className="mt-4 bg-teal-800 text-white hover:bg-teal-900" onClick={retry}>
+            {th.retry}
           </Button>
         )}
       </div>

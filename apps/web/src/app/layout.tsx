@@ -1,3 +1,4 @@
+import { th } from '@/lib/th';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ListChecks, Activity } from 'lucide-react';
@@ -6,12 +7,12 @@ import './globals.css';
 import { Providers } from './providers';
 
 export const metadata: Metadata = {
-  title: 'TestPilot AI',
-  description: 'Generate, review and export test cases from software requirements',
+  title: th.brand,
+  description: th.description,
 };
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className="antialiased">
+    <html lang="th" className="antialiased">
       <body className="min-h-screen bg-slate-50 text-slate-950">
         <header className="border-b bg-white">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-5 py-4 sm:px-8">
@@ -19,16 +20,16 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
               <span className="rounded-lg bg-teal-800 p-1.5 text-white">
                 <ListChecks aria-hidden className="size-5" />
               </span>
-              TestPilot AI
+              {th.brand}
             </Link>
-            <nav aria-label="Main">
+            <nav aria-label={th.navigation}>
               <Link
                 href="/"
                 aria-current="page"
                 className="flex items-center gap-2 rounded-md bg-teal-50 px-3 py-2 text-sm font-medium text-teal-900"
               >
                 <Activity aria-hidden className="size-4" />
-                System status
+                {th.status}
               </Link>
             </nav>
           </div>

@@ -1,10 +1,13 @@
+import { th } from '@/lib/th';
+import Home from '@/app/page';
+import { ERROR_CODES } from '@testpilot/api-contract';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { ApiError, createApiClient } from '@/lib/api-client';
 import { LoadingState, EmptyState, ErrorState } from '@/components/states';
-import { Providers } from '@/app/providers';
+import { Providers, SessionGate } from '@/app/providers';
 import { useProjectForm } from '@/lib/use-project-form';
 
 const base = 'http://localhost:3100/api';
@@ -22,10 +25,10 @@ afterAll(() => server.close());
 
 it('announces loading and explains an empty result', () => {
   const view = render(<LoadingState />);
-  expect(screen.getByRole('status')).toHaveTextContent('Loading');
-  view.rerender(<EmptyState title="No results" description="Adjust your search." />);
-  expect(screen.getByRole('heading')).toHaveTextContent('No results');
-  expect(screen.getByText('Adjust your search.')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('กำลังโหลด');
+  view.rerender(<EmptyState description="ลองค้นหาอีกครั้ง" />);
+  expect(screen.getByRole('heading')).toHaveTextContent('ยังไม่มีข้อมูล');
+  expect(screen.getByText('ลองค้นหาอีกครั้ง')).toBeVisible();
 });
 
 it('preserves error details and shows the support ID on server failures', async () => {
@@ -45,8 +48,8 @@ it('preserves error details and shows the support ID on server failures', async 
   expect(error.problem).toEqual(problem);
   const retry = vi.fn();
   render(<ErrorState error={error} retry={retry} />);
-  expect(screen.getByRole('alert')).toHaveTextContent('request-123');
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('รหัสอ้างอิง request-123');
+  fireEvent.click(screen.getByRole('button', { name: 'ลองอีกครั้ง' }));
   expect(retry).toHaveBeenCalledOnce();
 });
 
@@ -64,12 +67,14 @@ it('holds children until session creation succeeds and allows manual recovery', 
   );
   render(
     <Providers>
-      <p>Ready</p>
+      <SessionGate>
+        <p>Ready</p>
+      </SessionGate>
     </Providers>,
   );
   expect(screen.queryByText('Ready')).toBeNull();
   expect(await screen.findByRole('alert')).not.toHaveTextContent('limited-id');
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  fireEvent.click(screen.getByRole('button', { name: 'ลองอีกครั้ง' }));
   expect(await screen.findByText('Ready')).toBeVisible();
 });
 
@@ -138,4 +143,71 @@ it('applies the shared contract transformations on submit', async () => {
     description: null,
     outputLanguage: 'EN',
   });
+});
+
+it.each(ERROR_CODES)('shows Thai guidance for %s', (code) => {
+  const error = new ApiError(400, { code, message: 'Technical details', requestId: 'hidden-id' });
+  render(<ErrorState error={error} />);
+  const alert = screen.getByRole('alert');
+  expect(alert).toHaveTextContent(th.errors[code]);
+  expect(alert).toHaveTextContent(/[ก-๙]/);
+  expect(alert).not.toHaveTextContent(/Technical details|hidden-id/);
+});
+
+it('preserves the home description when the API is offline', async () => {
+  server.use(
+    http.get(base + '/health', () => HttpResponse.error()),
+    http.post(base + '/session', () => HttpResponse.error()),
+  );
+  render(
+    <Providers>
+      <Home />
+    </Providers>,
+  );
+  expect(screen.getByRole('heading', { name: 'TestPilot AI' })).toBeVisible();
+  expect(screen.getByText(/เปลี่ยนข้อกำหนดซอฟต์แวร์/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'สถานะระบบ' })).toBeVisible();
+  expect(await screen.findByRole('alert')).toHaveTextContent('เชื่อมต่อระบบไม่ได้');
+  expect(screen.getByRole('button', { name: 'ลองอีกครั้ง' })).toBeVisible();
+});
+
+it('hides proxy failure details and preserves the reference', async () => {
+  server.use(
+    http.post(base + '/session', () =>
+      HttpResponse.text('HTTP 500', { status: 500, headers: { 'x-request-id': 'proxy-123' } }),
+    ),
+  );
+  const error = await createApiClient()
+    .bootstrap()
+    .catch((e) => e);
+  render(<ErrorState error={error} />);
+  const alert = screen.getByRole('alert');
+  expect(alert).toHaveTextContent('เชื่อมต่อระบบไม่ได้');
+  expect(alert).toHaveTextContent('รหัสอ้างอิง proxy-123');
+  expect(alert).not.toHaveTextContent('HTTP');
+});
+
+it('shows service labels, Gregorian dates and refresh feedback in Thai', async () => {
+  server.use(
+    http.get(base + '/health', () =>
+      HttpResponse.json({
+        status: 'ok',
+        checks: { database: 'up', redis: 'up' },
+        version: '1.0',
+        timestamp: '2026-12-15T00:00:00.000Z',
+      }),
+    ),
+  );
+  render(
+    <Providers>
+      <Home />
+    </Providers>,
+  );
+  expect(await screen.findByText('บริการหลัก')).toBeVisible();
+  expect(screen.getByText('ฐานข้อมูล')).toBeVisible();
+  expect(screen.getByText('ระบบแคช')).toBeVisible();
+  expect(screen.getByText(/ตรวจสอบล่าสุด.*2026/)).toBeVisible();
+  expect(screen.getByText(/ตรวจสอบอัตโนมัติทุก 10 วินาที/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'ตรวจสอบอีกครั้ง' }));
+  expect(await screen.findByText('อัปเดตสถานะระบบแล้ว')).toBeVisible();
 });

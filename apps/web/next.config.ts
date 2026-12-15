@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
   // Monorepo root, so standalone output includes workspace packages.
   outputFileTracingRoot: resolve(here, '../..'),
   poweredByHeader: false,
+  devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

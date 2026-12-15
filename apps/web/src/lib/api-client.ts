@@ -14,10 +14,13 @@ const http = axios.create({
   allowAbsoluteUrls: false,
 });
 
+export class NetworkError extends Error {}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly problem: ApiErrorBody['error'],
+    readonly gatewayFailure = false,
   ) {
     super(problem.message);
     this.name = 'ApiError';
@@ -30,7 +33,7 @@ async function send<T>(config: AxiosRequestConfig) {
   } catch (error) {
     if (!axios.isAxiosError<ApiErrorBody>(error)) throw error;
     const response = error.response;
-    if (!response) throw new Error('Unable to reach the API. Check your connection and try again.');
+    if (!response) throw new NetworkError();
     const problem = response.data?.error;
     throw new ApiError(
       response.status,
@@ -38,9 +41,10 @@ async function send<T>(config: AxiosRequestConfig) {
         ? problem
         : {
             code: 'INTERNAL_ERROR',
-            message: 'Request failed (HTTP ' + response.status + ')',
+            message: 'Invalid response',
             requestId: String(response.headers['x-request-id'] ?? ''),
           },
+      !problem?.message && response.status >= 500,
     );
   }
 }
