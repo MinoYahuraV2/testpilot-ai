@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { utimes } from 'node:fs/promises';
+import { stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -118,11 +118,17 @@ describe('cleanup job and file deletion', () => {
       data: { tokenHash: hex(), expiresAt: new Date(now.getTime() - 1 * DAY) },
     });
 
+    const staleTmp = join(storage.root, 'projects', projectId, 'uploads', 'crashed.0000.tmp');
+    await writeFile(staleTmp, 'partial');
+    await utimes(staleTmp, old, old);
+
     const report = await cleanup.run(now);
     expect(report.expiredUploads).toBeGreaterThanOrEqual(1);
     expect(report.unattachedUploads).toBeGreaterThanOrEqual(1);
     expect(report.orphanFiles).toBeGreaterThanOrEqual(1);
     expect(report.expiredSessions).toBeGreaterThanOrEqual(1);
+    expect(report.staleTempFiles).toBeGreaterThanOrEqual(1);
+    await expect(stat(staleTmp)).rejects.toThrow();
 
     // 30-day retention: bytes gone, row kept and marked, requirement kept.
     expect(await storage.exists(expired.storageKey)).toBe(false);

@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Prisma, PrismaClient } from '../../src/generated/prisma/client.js';
@@ -292,5 +295,51 @@ describe('code review M4/M5: cross-project references are impossible', () => {
       prisma.projectAccessToken.create({ data: { projectId: project.id, tokenHash: hash() } }),
       ['P2002', '23505'],
     );
+  });
+});
+
+describe('review fixes migration', () => {
+  const migrationSql = () => {
+    const dir = join(dirname(fileURLToPath(import.meta.url)), '../../../../prisma/migrations');
+    const name = readdirSync(dir).find((entry) => entry.endsWith('_review_fixes_integrity'))!;
+    return readFileSync(join(dir, name, 'migration.sql'), 'utf8');
+  };
+
+  it('L3: the owner-grant backfill adds missing CREATOR grants, idempotently and only for live owners', async () => {
+    const sql = migrationSql();
+    const start = sql.indexOf('INSERT INTO "project_session_access"');
+    const backfill = sql.slice(start, sql.indexOf(';', start) + 1);
+    expect(backfill).toContain('ON CONFLICT');
+
+    const owner = await prisma.anonymousSession.create({ data: { tokenHash: hash() } });
+    // A pre-Phase-2 style project: owner set, but no access row.
+    const legacy = await prisma.project.create({
+      data: { name: 'legacy', ownerSessionId: owner.id },
+    });
+    const orphan = await prisma.project.create({ data: { name: 'no owner' } });
+    // A project whose owner already has a grant must keep exactly that grant.
+    const current = await sessionAndProject();
+
+    await prisma.$executeRawUnsafe(backfill);
+    await prisma.$executeRawUnsafe(backfill); // a second run changes nothing
+
+    const grants = await prisma.projectSessionAccess.findMany({
+      where: { projectId: { in: [legacy.id, orphan.id, current.project.id] } },
+      select: { projectId: true, sessionId: true, grantedVia: true },
+    });
+    expect(grants).toHaveLength(2);
+    expect(grants).toContainEqual({
+      projectId: legacy.id,
+      sessionId: owner.id,
+      grantedVia: 'CREATOR',
+    });
+    expect(grants.filter((g) => g.projectId === current.project.id)).toHaveLength(1);
+    expect(grants.some((g) => g.projectId === orphan.id)).toBe(false);
+  });
+
+  it('S7-09: the unique index the API maps to UPLOAD_ALREADY_USED exists under that name', async () => {
+    const rows = await prisma.$queryRaw<{ indexname: string }[]>`
+      SELECT indexname FROM pg_indexes WHERE indexname = 'requirements_uploaded_file_id_project_id_key'`;
+    expect(rows).toHaveLength(1);
   });
 });
