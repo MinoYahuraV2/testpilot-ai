@@ -6,8 +6,6 @@ export interface SessionContext {
 
 declare module 'express' {
   interface Request {
-    /** Set by pino-http (request id, also returned as X-Request-Id). */
-    id?: string | number | object;
     /** Set by SessionMiddleware when the session cookie is valid. */
     tpSession?: SessionContext;
   }

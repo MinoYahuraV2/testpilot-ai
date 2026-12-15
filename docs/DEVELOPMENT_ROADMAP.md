@@ -1,18 +1,40 @@
 # Development roadmap
 
-| Phase                           | Scope                                                                                                                                 | Status            |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| 1 Foundation                    | Git, pnpm monorepo, Next.js, NestJS, PostgreSQL, Prisma schema + migration, Redis, Docker Compose, env, AI engine `/health`, CI, docs | Done, awaiting QA |
-| 2 Core app                      | Anonymous session + access links, projects, requirements (manual + upload), file storage, retention jobs                              | Not started       |
-| 3 AI engine prototype           | Extraction (incl. Thai PDF), requirement splitting, QA Rules Engine, LLM client, Pydantic contract -> JSON Schema                     | Not started       |
-| 4 AI integration                | Generation endpoints, BullMQ worker -> AI engine, validation, save transaction, regeneration, quotas                                  | Not started       |
-| 5 Test case management + export | Review/edit/approve/reject UI, XLSX/CSV/JSON export (CSV with UTF-8 BOM)                                                              | Not started       |
-| 6 Testing                       | E2E tests, load on limits, security review                                                                                            | Not started       |
+| Phase                           | Scope                                                                                                                                 | Status                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 1 Foundation                    | Git, pnpm monorepo, Next.js, NestJS, PostgreSQL, Prisma schema + migration, Redis, Docker Compose, env, AI engine `/health`, CI, docs | Done (QA passed)                                                              |
+| 2 Core app                      | Anonymous session + access links, projects, requirements (manual + upload), file storage, retention job, web UI                       | API + AI engine done (steps 0-7, QA checkpoint); web (steps 8-11) in progress |
+| 3 AI engine prototype           | QA Rules Engine, LLM client, Pydantic contract -> JSON Schema (extraction and splitting were done in Phase 2)                         | Not started                                                                   |
+| 4 AI integration                | Generation endpoints, BullMQ worker -> AI engine, validation, save transaction, regeneration, quotas                                  | Not started                                                                   |
+| 5 Test case management + export | Review/edit/approve/reject UI, XLSX/CSV/JSON export (CSV with UTF-8 BOM)                                                              | Not started                                                                   |
+| 6 Testing                       | E2E tests, load on limits, security review                                                                                            | Not started                                                                   |
+
+## Phase 2 acceptance criteria (official, approved 2026-11-30)
+
+| AC   | Criteria                                                                                                                                                                                                                                                                                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| AC1  | First visit sets the session cookie with `HttpOnly`, `Secure` (when `COOKIE_SECURE`), `SameSite=Lax` and `Max-Age=7776000`. The DB holds only the HMAC; a test checks the raw token appears nowhere in the DB. The dashboard lists only projects the session can access.                                                                               |
+| AC2  | Automated test over every project-scoped endpoint: session B gets a 404 identical to the one for a random UUID; no session gives 401; a malformed id gives 400.                                                                                                                                                                                        |
+| AC3  | A link opened in a fresh browser grants access. Re-issuing makes the old link return 404 and removes access gained through it. The token appears only in the URL fragment and the POST body, never in a query string; a test scans the logs for it. The fragment is removed from the address bar after exchange. Exchange returns 429 after the limit. |
+| AC4  | CRUD works end to end. Delete asks for confirmation and removes the DB rows. Files are removed right after the request (checked on disk); the cleanup job catches any that fail.                                                                                                                                                                       |
+| AC5  | 50,000 characters accepted, 50,001 rejected with a clear message, in the UI (live counter) and in the API. Characters are counted as Unicode code points after cleaning.                                                                                                                                                                               |
+| AC6  | Wrong magic bytes rejected (415). 10,485,760 bytes accepted, one more rejected (413). 50 PDF pages accepted, 51 rejected. Encrypted PDF, scanned PDF, DOCX zip bomb and extension/content mismatch each rejected with their own error code. Valid PDF, DOCX and TXT files show a preview.                                                              |
+| AC7  | Thai DOCX, Word-exported PDF (TH Sarabun New), LibreOffice PDF (Noto Sans Thai), mixed Thai/English and TIS-620 TXT fixtures extract to their expected text exactly after normalization; no U+F700-U+F8FF characters; correct "ที่ นี้ คำ น้ำ ปิ่น"; no spaces inside Thai words.                                                                             |
+| AC8  | 20 concurrent creates give distinct, consecutive REQ codes. Deleted codes are never reused. An edit keeps the codes of items that stay.                                                                                                                                                                                                                |
+| AC9  | Every page has loading, empty and error states. Network errors, 4xx messages and 5xx errors with `requestId` are shown to the user; component tests cover each state.                                                                                                                                                                                  |
+| AC10 | CI is green, including API e2e (with the real AI engine) and Playwright. A redaction test proves logs contain no requirement text, tokens or file names.                                                                                                                                                                                               |
+| AC11 | Preview items can be edited, merged, deleted and added before saving, and the saved items match the preview.                                                                                                                                                                                                                                           |
+| AC12 | Output language EN/TH can be set on create and edit; Thai text renders in the Thai font.                                                                                                                                                                                                                                                               |
+| AC13 | Swagger lists every endpoint with request and response schemas and error codes.                                                                                                                                                                                                                                                                        |
 
 ## Notes carried forward
 
-- Phase 2: uploads go through the Next.js rewrite; check request-size handling for 10 MB files.
-- Phase 2: pick a Thai-capable font for the UI (`next/font` currently loads Latin subsets only).
+- Phase 2 web: the Next.js rewrite buffers request bodies up to `experimental.proxyClientMaxBodySize`
+  (default 10 MB). A 10 MB file plus multipart overhead exceeds it and the proxy fails with a socket
+  hang-up, so the web config must raise it (e.g. `11mb`) for AC6 through the UI.
+- Phase 2 web: Thai-capable font for the UI (`next/font` currently loads Latin subsets only).
 - Phase 4: REJECTED cases are sent to the LLM as negative context (ADR-0010).
 - Phase 4: BullMQ lock duration must exceed `AI_ENGINE_TIMEOUT_MS` (ADR-0001).
 - Phase 5: CSV export starts with a UTF-8 BOM (ADR-0004).
+- Phase 5 (AC): test cases whose `source_references` point to a soft-deleted requirement item show a
+  "source requirement removed" indicator (ADR-0018).

@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from ai_engine import __version__
 from ai_engine.config import Settings, get_settings
 from ai_engine.extract import ExtractionError, FileKind, extract
+from ai_engine.text.normalize import normalize_text
 from ai_engine.text.split import SourceKind, split_requirements
 
 app = FastAPI(
@@ -109,6 +110,29 @@ def split(
     if not result.items:
         raise ExtractionError("NO_EXTRACTABLE_TEXT", "The text contains no requirements")
     return result
+
+
+class NormalizeRequest(BaseModel):
+    texts: list[str] = Field(max_length=2000)
+
+
+class NormalizeResponse(BaseModel):
+    texts: list[str]
+
+
+@app.post(
+    "/normalize",
+    response_model=NormalizeResponse,
+    responses={413: {"model": ErrorResponse}},
+    tags=["text"],
+)
+def normalize(
+    body: NormalizeRequest, settings: Annotated[Settings, Depends(get_settings)]
+) -> NormalizeResponse:
+    """Applies the same clean-up as /split to edited text and items before they are saved."""
+    if sum(len(text) for text in body.texts) > settings.split_max_chars * 2:
+        raise ExtractionError("FILE_TOO_LARGE", "Text is too long")
+    return NormalizeResponse(texts=[normalize_text(text) for text in body.texts])
 
 
 @app.post(

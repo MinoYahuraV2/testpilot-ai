@@ -116,7 +116,8 @@ const MAX_TEXT_STRUCTURAL = 1_000_000;
 export const MAX_ITEMS_PER_REQUIREMENT = 1000;
 
 export const itemInputSchema = z.object({
-  content: z.string().trim().min(1).max(20_000),
+  /** One item may hold all of the text (no structure found); the API enforces the limits. */
+  content: z.string().trim().min(1).max(MAX_TEXT_STRUCTURAL),
   heading: optionalText(500),
   sourcePage: z.number().int().min(1).nullable().optional(),
 });
