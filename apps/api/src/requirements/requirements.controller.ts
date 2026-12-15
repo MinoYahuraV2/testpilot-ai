@@ -12,7 +12,7 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiConsumes, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   createRequirementSchema,
   type PreviewResponse,
@@ -145,6 +145,7 @@ export class RequirementsController {
 
   @Delete(':id')
   @HttpCode(204)
+  @ApiNoContentResponse({ description: 'Deleted' })
   @ApiOperation({ summary: 'Delete a requirement, its items and its uploaded file' })
   @ApiErrors(400, 401, 403, 404, 409)
   async remove(@SessionId() sessionId: string, @Param('id', UuidPipe) id: string): Promise<void> {
