@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AiEngineModule } from './ai-engine/ai-engine.client.js';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { EnvelopeInterceptor } from './common/envelope.interceptor.js';
 import { AllExceptionsFilter } from './common/exception.filter.js';
@@ -11,6 +12,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
 import { RateLimitGuard, RateLimitModule } from './rate-limit/rate-limit.guard.js';
 import { RedisModule } from './redis/redis.module.js';
+import { RequirementsModule } from './requirements/requirements.controller.js';
 import { OriginGuard, SessionGuard } from './session/session.guards.js';
 import { SessionModule } from './session/session.module.js';
 import { StorageModule } from './storage/storage.module.js';
@@ -25,6 +27,8 @@ import { StorageModule } from './storage/storage.module.js';
     StorageModule,
     SessionModule,
     ProjectsModule,
+    AiEngineModule,
+    RequirementsModule,
   ],
   controllers: [HealthController, LimitsController],
   providers: [

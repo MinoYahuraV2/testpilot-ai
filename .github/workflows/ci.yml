@@ -16,7 +16,7 @@ jobs:
   node:
     name: Node (lint, typecheck, build, tests)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -54,6 +54,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          working-directory: services/ai-engine
+          enable-cache: true
+
       - name: Install
         run: pnpm install --frozen-lockfile
 
@@ -80,6 +85,15 @@ jobs:
 
       - name: API unit tests
         run: pnpm --filter @testpilot/api test
+
+      - name: Start AI engine (real /extract, /split, /normalize for e2e)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
+          cd services/ai-engine
+          uv sync --locked --no-dev
+          nohup uv run --no-dev uvicorn ai_engine.main:app --port 8000 > "$RUNNER_TEMP/ai-engine.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/health && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/ai-engine.log"; exit 1
 
       - name: API e2e tests
         run: pnpm --filter @testpilot/api test:e2e
