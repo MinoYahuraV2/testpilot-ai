@@ -444,8 +444,8 @@ describe('requirements', () => {
     it.each([
       ['limits/encrypted.pdf', 'x.pdf', 422, 'ENCRYPTED_FILE'],
       ['limits/scanned.pdf', 'x.pdf', 422, 'NO_EXTRACTABLE_TEXT'],
-      ['limits/zip_bomb.docx', 'x.docx', 413, 'FILE_TOO_LARGE'],
-    ])('rejects %s with %i %s', async (name, fileName, status, code) => {
+      ['limits/zip_bomb.docx', 'x.docx', 413, 'ARCHIVE_EXPANSION_TOO_LARGE'],
+    ])('rejects %s (as %s) with %i %s', async (name, fileName, status, code) => {
       const { session, projectId } = await setup();
       const res = await upload(session, projectId, fixture(name), fileName).expect(status);
       expect(res.body.error.code).toBe(code);
@@ -501,6 +501,136 @@ describe('requirements', () => {
           items: [{ content: 'a' }],
         })
         .expect(400);
+    });
+  });
+
+  // ------------------------------------------------------------------ review follow-ups
+
+  describe('item text budget (S7-02)', () => {
+    const items = (total: number, parts = 2) => {
+      const size = Math.floor(total / parts);
+      return Array.from({ length: parts }, (_, i) => ({
+        content: 'ก'.repeat(i === parts - 1 ? total - size * (parts - 1) : size),
+      }));
+    };
+
+    it('limits the combined item text of manual requirements to 50,000 on create', async () => {
+      const { session, projectId } = await setup();
+      const url = `/api/projects/${projectId}/requirements`;
+      const body = (total: number) => ({
+        title: 't',
+        sourceType: 'MANUAL',
+        content: '- x',
+        items: items(total),
+      });
+      await as(app, session).post(url).send(body(50_000)).expect(201);
+      const res = await as(app, session).post(url).send(body(50_001)).expect(413);
+      expect(res.body.error).toMatchObject({
+        code: 'TEXT_TOO_LONG',
+        details: { limit: 50_000, actual: 50_001, field: 'items' },
+      });
+    });
+
+    it('applies the same budget to item-only edits', async () => {
+      const { session, projectId } = await setup();
+      const { id } = (await createManual(session, projectId, ['a']).expect(201)).body.data;
+      await as(app, session)
+        .patch(`/api/requirements/${id}`)
+        .send({ items: items(50_000, 3) })
+        .expect(200);
+      const res = await as(app, session)
+        .patch(`/api/requirements/${id}`)
+        .send({ items: items(50_001, 3) })
+        .expect(413);
+      expect(res.body.error.details).toMatchObject({ field: 'items', actual: 50_001 });
+      // The rejected edit changed nothing.
+      const after = await as(app, session).get(`/api/requirements/${id}`).expect(200);
+      expect(
+        after.body.data.items.reduce(
+          (n: number, i: { content: string }) => n + i.content.length,
+          0,
+        ),
+      ).toBe(50_000);
+    });
+
+    it('allows 200,000 characters of items for uploaded requirements', async () => {
+      const { session, projectId } = await setup();
+      const up = (await upload(session, projectId, Buffer.from('- a'), 'a.txt').expect(201)).body
+        .data;
+      const body = (total: number) => ({
+        title: 't',
+        sourceType: 'TXT',
+        content: up.text,
+        uploadedFileId: up.uploadedFileId,
+        items: items(total, 4),
+      });
+      const tooMuch = await as(app, session)
+        .post(`/api/projects/${projectId}/requirements`)
+        .send(body(200_001))
+        .expect(413);
+      expect(tooMuch.body.error.details).toMatchObject({ limit: 200_000, field: 'items' });
+      await as(app, session)
+        .post(`/api/projects/${projectId}/requirements`)
+        .send(body(200_000))
+        .expect(201);
+    });
+  });
+
+  describe('items per requirement (S7-03)', () => {
+    const body = (count: number) => ({
+      title: 't',
+      sourceType: 'MANUAL',
+      content: '- x',
+      items: Array.from({ length: count }, (_, i) => ({ content: `item ${i}`, heading: `H ${i}` })),
+    });
+
+    it.each([999, 1000])('accepts %i items (1 + 2 x items texts to normalize)', async (count) => {
+      const { session, projectId } = await setup();
+      const res = await as(app, session)
+        .post(`/api/projects/${projectId}/requirements`)
+        .send(body(count))
+        .expect(201);
+      expect(res.body.data.itemCount).toBe(count);
+      expect(res.body.data.items.at(-1).code).toBe(`REQ-${String(count).padStart(3, '0')}`);
+    });
+
+    it('rejects 1,001 items with VALIDATION_FAILED', async () => {
+      const { session, projectId } = await setup();
+      const res = await as(app, session)
+        .post(`/api/projects/${projectId}/requirements`)
+        .send(body(1001))
+        .expect(400);
+      expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    });
+  });
+
+  describe('file names (S7-10)', () => {
+    it('keeps and checks the real extension of very long names', async () => {
+      const { session, projectId } = await setup();
+      const longPdf = `${'ก'.repeat(300)}.pdf`;
+      const ok = await upload(session, projectId, fixture('mixed_th_en.pdf'), longPdf).expect(201);
+      expect(Array.from(ok.body.data.fileName)).toHaveLength(255);
+      expect(ok.body.data.fileName.endsWith('.pdf')).toBe(true);
+
+      // Truncating first would have left "…a.pdf" and hidden the real ".exe".
+      const disguised = `${'a'.repeat(251)}.pdf.exe`;
+      const res = await upload(session, projectId, fixture('mixed_th_en.pdf'), disguised).expect(
+        415,
+      );
+      expect(res.body.error.code).toBe('UNSUPPORTED_FILE_TYPE');
+    });
+  });
+
+  describe('PDF encryption policy (D1)', () => {
+    it('accepts a PDF that opens without a password and extracts it exactly', async () => {
+      const { session, projectId } = await setup();
+      const res = await upload(
+        session,
+        projectId,
+        fixture('limits/owner_only.pdf'),
+        'restricted.pdf',
+      ).expect(201);
+      expect(squash(res.body.data.text)).toBe(squash(expectedText('mixed_th_en.pdf')));
     });
   });
 });

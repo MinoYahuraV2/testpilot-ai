@@ -1,3 +1,4 @@
+import { ApiRateLimited } from '../rate-limit/rate-limit.guard.js';
 import { Controller, Get, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags } from '@nestjs/swagger';
@@ -9,6 +10,7 @@ import { Public } from '../session/session.guards.js';
 /** Public, read-only limits so the UI can validate before sending (counters, file checks). */
 @ApiTags('meta')
 @Controller('limits')
+@ApiRateLimited()
 @Public()
 export class LimitsController {
   constructor(@Inject(ConfigService) private readonly config: ConfigService<Env, true>) {}

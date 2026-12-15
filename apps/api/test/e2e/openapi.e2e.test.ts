@@ -66,6 +66,16 @@ describe('OpenAPI document', () => {
     }
   });
 
+  it('documents 429 on every rate-limited operation (all except the health check, S7-11)', () => {
+    const missing = operations()
+      .filter(({ id }) => id !== 'GET /api/health')
+      .filter(({ op }) => !Object.keys(op.responses).includes('429'))
+      .map(({ id }) => id);
+    expect(missing).toEqual([]);
+    const health = operations().find((o) => o.id === 'GET /api/health')!;
+    expect(Object.keys(health.op.responses)).not.toContain('429');
+  });
+
   it('documents request bodies for the write endpoints', () => {
     const body = (id: string) =>
       operations().find((o) => o.id === id)?.op as { requestBody?: unknown };

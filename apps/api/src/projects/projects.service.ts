@@ -65,9 +65,10 @@ export class ProjectsService {
   }
 
   async get(sessionId: string, projectId: string): Promise<Project> {
-    await this.access.assertProject(sessionId, projectId);
+    // load() reads through the session's access row: membership is part of the read (S7-06).
+    const project = await this.load(sessionId, projectId);
     await this.access.touch(sessionId, projectId);
-    return this.load(sessionId, projectId);
+    return project;
   }
 
   async create(sessionId: string, input: CreateInput): Promise<CreateProjectResponse> {
@@ -143,11 +144,22 @@ export class ProjectsService {
   // ------------------------------------------------------------------ access links
 
   async linkStatus(sessionId: string, projectId: string): Promise<AccessLinkStatus> {
-    await this.access.assertProject(sessionId, projectId);
-    const link = await this.prisma.projectAccessToken.findFirst({
-      where: { projectId, revokedAt: null },
-      select: { createdAt: true, lastUsedAt: true },
+    // Membership and link in one query (S7-06).
+    const access = await this.prisma.projectSessionAccess.findUnique({
+      where: { sessionId_projectId: { sessionId, projectId } },
+      select: {
+        project: {
+          select: {
+            accessTokens: {
+              where: { revokedAt: null },
+              select: { createdAt: true, lastUsedAt: true },
+            },
+          },
+        },
+      },
     });
+    if (!access) throw AppError.notFound('Project');
+    const link = access.project.accessTokens[0];
     return {
       issuedAt: link?.createdAt.toISOString() ?? null,
       lastUsedAt: link?.lastUsedAt?.toISOString() ?? null,

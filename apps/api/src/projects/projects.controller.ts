@@ -28,12 +28,13 @@ import { z } from 'zod';
 import { WithMeta } from '../common/envelope.interceptor.js';
 import { ApiData, ApiErrors } from '../common/swagger.js';
 import { UuidPipe } from '../common/validation.js';
-import { RATE_LIMITS, RateLimit } from '../rate-limit/rate-limit.guard.js';
+import { ApiRateLimited, RATE_LIMITS, RateLimit } from '../rate-limit/rate-limit.guard.js';
 import { SessionId } from '../session/session-id.decorator.js';
 import { ProjectsService } from './projects.service.js';
 
 @ApiTags('projects')
 @Controller('projects')
+@ApiRateLimited()
 export class ProjectsController {
   constructor(@Inject(ProjectsService) private readonly projects: ProjectsService) {}
 
@@ -116,6 +117,7 @@ export class ProjectsController {
 
 @ApiTags('projects')
 @Controller('access-links')
+@ApiRateLimited()
 export class AccessLinksController {
   constructor(@Inject(ProjectsService) private readonly projects: ProjectsService) {}
 

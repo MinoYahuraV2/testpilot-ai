@@ -30,13 +30,14 @@ import { z } from 'zod';
 import { WithMeta } from '../common/envelope.interceptor.js';
 import { ApiData, ApiErrors } from '../common/swagger.js';
 import { UuidPipe } from '../common/validation.js';
-import { RATE_LIMITS, RateLimit } from '../rate-limit/rate-limit.guard.js';
+import { ApiRateLimited, RATE_LIMITS, RateLimit } from '../rate-limit/rate-limit.guard.js';
 import { SessionId } from '../session/session-id.decorator.js';
 import { RequirementsService } from './requirements.service.js';
 import { UploadInterceptor } from './upload.interceptor.js';
 
 @ApiTags('requirements')
 @Controller('projects/:id')
+@ApiRateLimited()
 export class ProjectRequirementsController {
   constructor(@Inject(RequirementsService) private readonly requirements: RequirementsService) {}
 
@@ -115,6 +116,7 @@ export class ProjectRequirementsController {
 
 @ApiTags('requirements')
 @Controller('requirements')
+@ApiRateLimited()
 export class RequirementsController {
   constructor(@Inject(RequirementsService) private readonly requirements: RequirementsService) {}
 

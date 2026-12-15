@@ -1,6 +1,7 @@
 import '../common/request-context.js';
 import { createHmac } from 'node:crypto';
 import {
+  applyDecorators,
   type CanActivate,
   type ExecutionContext,
   Global,
@@ -15,6 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { AppError } from '../common/app-error.js';
+import { ApiErrors } from '../common/swagger.js';
 import type { Env } from '../config/env.js';
 import { RedisService } from '../redis/redis.module.js';
 
@@ -37,8 +39,15 @@ export interface RateLimitPolicy {
 const POLICIES = 'tp:rate-limit-policies';
 const SKIP_DEFAULT = 'tp:rate-limit-skip-default';
 
-/** Adds route-specific limits on top of the default per-session/per-IP limit. */
-export const RateLimit = (...policies: RateLimitPolicy[]) => SetMetadata(POLICIES, policies);
+/** Adds route-specific limits on top of the default limit, and documents the 429. */
+export const RateLimit = (...policies: RateLimitPolicy[]) =>
+  applyDecorators(SetMetadata(POLICIES, policies), ApiErrors(429));
+
+/**
+ * Documents the default limit (every route except @SkipDefaultRateLimit ones). Put it on
+ * each controller class; openapi.e2e checks that no rate-limited operation lacks a 429.
+ */
+export const ApiRateLimited = () => ApiErrors(429);
 /** Excludes a route from the default limit (health checks). */
 export const SkipDefaultRateLimit = () => SetMetadata(SKIP_DEFAULT, true);
 
